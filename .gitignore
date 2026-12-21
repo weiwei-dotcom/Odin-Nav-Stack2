@@ -1,0 +1,81 @@
+# IDE & local environments
+.vscode/
+.venv/
+.windsurf/
+.qoder/
+.agents/
+.aoci/
+aoci.txt
+aoci.code.txt
+aoci.meta.txt
+
+# Python cache
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Runtime logs, rosbags, and recorded maps
+bags/
+*.bag
+bag_review/
+maps/
+go2_logs/
+log/
+logs/
+customer_file/
+inspection_map_save/
+
+# Build, release, and temporary artifacts
+release_out/
+ota_artifacts/
+frontend_delivery.zip
+frontend_delivery/
+delivery/
+.gate_tmp/
+.tmp_feishu_err.txt
+deployment_package/
+NX_BACKUP_*
+
+# NeuPAN local benchmark & animation buffers
+NeuPAN/neupan_pdf_md/neupan/auto
+NeuPAN/example/sw01_bench/results
+NeuPAN/example/sw01_bench/animation_buffer
+NeuPAN/example/sw01_bench/.tmp
+NeuPAN/example/sw01_bench/*.sh
+NeuPAN/animation
+NeuPAN/animation_buffer
+NeuPAN/nerobem.pdf
+
+# Unversioned local docs & archives
+dev_docs/
+docs/archive/*
+docs/design/
+docs/ops/
+docs/alilqr-report/
+docs/qoder_memory_export_*/
+docs/media/ddr_opt_diag_*/
+
+# External repositories & third-party SDK mirrors
+MT-Real2Sim-Tutorial/
+/third_party/
+ros2_ws/third_party/
+/DDR-opt/
+ros_ws/src/odin_ros_driver_rev1/
+topo/
+
+# Experimental AL-iLQR branch packages (maintained on feature/al-ilqr-navigation)
+scripts/al_ilqr_sim_up.sh
+scripts/sim_bench/
+ros2_ws/src/al_ilqr_ros2/
+ros2_ws/src/hybrid_corridor_ros2/
+ros2_ws/src/local_voxel_map/
+ros2_ws/src/rog_map_ros2/
+ros2_ws/src/sim_bridge_ros2/
+ros2_ws/src/terrain_corridor/
+ros2_ws/src/terrain_map_msgs/
+ros2_ws/src/topo_planner_ros2/
+ros2_ws/scripts/mock_depth_publisher.py
+docs/agent-index/
+AGENTS.md
+scripts/as2_launch_al_ilqr.sh
+scripts/start_odin_ros2.sh
