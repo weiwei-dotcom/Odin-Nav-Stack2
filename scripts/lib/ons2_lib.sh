@@ -112,6 +112,25 @@ ons2_wait_window() {
   done
 }
 
+ons2_prepare_odin_mapping_config() {
+  local cfg="$1" map_name="$2" bin_dir="$3" record_data="${4:-1}"
+  [[ -f "${cfg}" ]] || ons2_fail "Driver config not found: ${cfg}"
+  [[ -f "${cfg}.orig" ]] || cp "${cfg}" "${cfg}.orig"
+  sed -i -E "s|^[[:space:]]*use_host_ros_time:[[:space:]]*[0-2].*|  use_host_ros_time: 1|" "${cfg}"
+  sed -i -E "s|^([[:space:]]*custom_map_mode:)[[:space:]]*[0-2].*|\1 1|" "${cfg}"
+  sed -i -E "s|^([[:space:]]*recorddata:)[[:space:]]*[01].*|\1 ${record_data}|" "${cfg}"
+  sed -i -E "s|^([[:space:]]*mapping_result_dest_dir:).*|\1 \"${bin_dir}\"|" "${cfg}"
+  sed -i -E "s|^([[:space:]]*mapping_result_file_name:).*|\1 \"${map_name}.bin\"|" "${cfg}"
+  grep -Eq "^[[:space:]]*custom_map_mode:[[:space:]]*1([[:space:]]|$)" "${cfg}" \
+    || ons2_fail "Failed to set custom_map_mode: 1 in ${cfg}"
+  grep -Eq "^[[:space:]]*recorddata:[[:space:]]*${record_data}([[:space:]]|$)" "${cfg}" \
+    || ons2_fail "Failed to set recorddata: ${record_data} in ${cfg}"
+  grep -Eq "^[[:space:]]*mapping_result_dest_dir:[[:space:]]*\"${bin_dir}\"" "${cfg}" \
+    || ons2_fail "Failed to set mapping_result_dest_dir in ${cfg}"
+  grep -Eq "^[[:space:]]*mapping_result_file_name:[[:space:]]*\"${map_name}\.bin\"" "${cfg}" \
+    || ons2_fail "Failed to set mapping_result_file_name in ${cfg}"
+}
+
 ons2_prepare_odin_reloc_config() {
   local cfg="$1" reloc_bin="$2" mode="${3:-2}"
   RELOC_MAP_SWITCHED=0
@@ -120,6 +139,7 @@ ons2_prepare_odin_reloc_config() {
   [[ -f "${cfg}.orig" ]] || cp "${cfg}" "${cfg}.orig"
   sed -i -E "s|^[[:space:]]*use_host_ros_time:[[:space:]]*[0-2].*|  use_host_ros_time: 1|" "${cfg}"
   sed -i -E "s|^([[:space:]]*custom_map_mode:)[[:space:]]*[0-2].*|\1 ${mode}|" "${cfg}"
+  sed -i -E "s|^([[:space:]]*recorddata:)[[:space:]]*[01].*|\1 0|" "${cfg}"
   if [[ -n "${MAP_NAME}" || -f "${reloc_bin}" ]]; then
     [[ -f "${reloc_bin}" ]] || ons2_fail "--map=${MAP_FILE_NAME} missing relocalization map: ${reloc_bin}"
     local old_bin

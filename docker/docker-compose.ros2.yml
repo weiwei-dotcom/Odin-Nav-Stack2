@@ -1,0 +1,57 @@
+# =============================================================================
+# ONS2 — ROS2 Jazzy docker compose
+#
+# 使用（仓库根目录）：
+#   docker compose -f docker/docker-compose.ros2.yml build
+#   docker compose -f docker/docker-compose.ros2.yml run --rm odin-nav
+#   # 进入容器 shell 后再执行：bash scripts/ons2_sw01.sh --map=NAME
+#
+# 详细说明见 docs/docker_ros2.zh-CN.md
+# =============================================================================
+
+services:
+  odin-nav:
+    image: odin-nav:jazzy
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.jazzy
+      args:
+        # 国内网络：基础镜像走 daocloud，apt/pip 走清华源，torch 走 SJTU 源
+        BASE_IMAGE: docker.m.daocloud.io/library/ros:jazzy-ros-base
+        USE_CN_MIRROR: "true"
+    container_name: odin-nav-jazzy
+
+    # DDS 发现最简单的方式
+    network_mode: host
+
+    # Odin1 USB 设备直通
+    privileged: true
+    devices:
+      - /dev/bus/usb:/dev/bus/usb
+
+    # 可选显卡直通
+    # runtime: nvidia
+    # environment:
+    #   - NVIDIA_VISIBLE_DEVICES=all
+    #   - NVIDIA_DRIVER_CAPABILITIES=all
+
+    environment:
+      - ROS_DOMAIN_ID=98
+
+    volumes:
+      # 栅格地图（<name>.yaml + <name>.pgm），与宿主机仓库同路径
+      # 注意：目录内需保留仓库自带的 empty.yaml / empty.pgm（无图导航用）
+      - ../ros2_ws/src/map_planner/maps:/opt/odin/ros2_ws/src/map_planner/maps
+      # Odin 重定位地图（<name>.bin）
+      - ../customer_file:/opt/odin/customer_file
+      # ons2 脚本运行日志（脚本写入 $HOME/go2_logs）
+      - ./logs/ros2:/root/go2_logs
+      # 点云等地图处理中间文件（可选）
+      - ./maps/pcd:/opt/odin/maps/pcd
+      # 开发时可将工作区挂载进容器（可选）
+      # - ../robots:/opt/odin/robots
+      # - ../scripts:/opt/odin/scripts
+      # - ../ros2_ws/src:/opt/odin/ros2_ws/src
+
+    stdin_open: true
+    tty: true

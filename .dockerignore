@@ -4,6 +4,11 @@ ros_ws/devel/
 ros_ws/install/
 ros_ws/logs/
 
+# ROS 2 build artefacts (generated on host by bind-mount build)
+ros2_ws/build/
+ros2_ws/install/
+ros2_ws/log/
+
 # Python build artefacts
 **/__pycache__/
 **/*.pyc
