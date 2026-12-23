@@ -46,10 +46,12 @@ if [[ "${MOCK_ODIN}" -eq 1 ]]; then
   pgrep -f "${ODIN_PROC_PATTERN}" >/dev/null || ons2_fail "mock odin failed to start"
 else
   ODIN_LAUNCH="${REPO_ROOT}/ros2_ws/src/odin_ros_driver/launch_ROS2/odin1_ros2.launch.py"
+  NAV_RVIZ_CONFIG="${REPO_ROOT}/ros2_ws/src/ons2_bringup/config/ons2_nav.rviz"
   [[ -f "${ODIN_LAUNCH}" ]] || ons2_fail "Odin launch not found: ${ODIN_LAUNCH}"
+  [[ -f "${NAV_RVIZ_CONFIG}" ]] || ons2_fail "Navigation RViz config not found: ${NAV_RVIZ_CONFIG}"
   ODIN_PROC_PATTERN="odin_ros_driver|host_sdk_sample"
   tmux send-keys -t "${SESSION}:odin" \
-    "${ENV_PREFIX} && ros2 launch ${ODIN_LAUNCH} 2>&1 | tee ${LOG_DIR}/odin.log" C-m
+    "${ENV_PREFIX} && ros2 launch ${ODIN_LAUNCH} rviz_config:=${NAV_RVIZ_CONFIG} 2>&1 | tee ${LOG_DIR}/odin.log" C-m
   ons2_log "w1 starting odin driver..."
   sleep 8
   pgrep -f "${ODIN_PROC_PATTERN}" >/dev/null || ons2_fail "odin driver process not found"
