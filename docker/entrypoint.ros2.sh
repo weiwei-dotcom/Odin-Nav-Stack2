@@ -17,7 +17,7 @@ source "/opt/ros/${ROS_DISTRO}/setup.bash"
 if [ -f "${WS_DIR}/install/setup.bash" ]; then
     source "${WS_DIR}/install/setup.bash"
 fi
-export PYTHONPATH="/opt/odin:${PYTHONPATH:-}"
+export PYTHONPATH="/opt/odin:/opt/odin/NeuPAN:${PYTHONPATH:-}"
 
 mode="${1:-shell}"
 if [ "${mode}" = "shell" ]; then

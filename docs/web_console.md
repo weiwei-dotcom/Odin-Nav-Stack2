@@ -50,6 +50,15 @@ source /opt/ros/noetic/setup.bash && source ros_ws/devel/setup.bash
 ROS_VERSION=1 /usr/bin/python3 -m web_console.run --port 18090
 ```
 
+> **Robot profile and stack scripts:** resolved from `robots/<profile>/robot.yaml` by default:
+> prefer the profile whose tmux session (`ons2_<profile>`) is already running, otherwise fall back to `sw01`;
+> start/stop scripts are `scripts/ons2_<profile>.sh` and `scripts/ons2_<profile>_stop.sh`.
+> You can also select it explicitly (or via `ONS2_STACK_PROFILE`):
+> ```bash
+> python3 -m web_console.run --port 18090 --profile my_robot
+> ```
+> Planner choices come from `local_planner.backends` (e.g. my_robot only offers NeuPAN) and the session name is read from the launcher script's `SESSION`; override with `--stack-session` / `--stack-start-script` / `--stack-stop-script`.
+
 Common flags:
 
 | Flag | Default | Description |
@@ -63,6 +72,9 @@ Common flags:
 | `--cmd-vel-topic` | `/cmd_vel` | Teleop velocity command topic |
 | `--image-topic` | `/odin1/image/compressed` | On-demand camera topic |
 | `--stall-window-sec` / `--stall-radius-m` | `30` / `0.20` | Stall alarm window (s) and radius (m) |
+| `--profile` / `--stack-profile` | auto-detect | Robot profile name (`robots/<name>/robot.yaml`); defaults to the profile with a running `ons2_<profile>` tmux session, else `sw01` |
+| `--stack-session` | from launcher script | Override the navigation tmux session name |
+| `--stack-start-script` / `--stack-stop-script` | `scripts/ons2_<profile>*.sh` | Override the navigation start/stop scripts |
 
 ### 1.3 Browser Access & Networking
 

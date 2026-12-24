@@ -41,7 +41,7 @@ geometry:
   # Self-occlusion mask used by `sliding_map` to discard returns inside the robot body.
   footprint:
     mode: polygon               # `polygon` (rectangular chassis) | `radial` (circular radius)
-    length: 0.70                # [m] Chassis front-to-back length (used when mode == polygon)
+    length: 0.90                # [m] Chassis front-to-back length (used when mode == polygon)
     width: 0.40                 # [m] Chassis left-to-right width (used when mode == polygon)
     radius: 0.35                # [m] Bounding circle radius (used when mode == radial)
     margin: 0.10                # [m] Extra safety padding around the footprint mask
@@ -55,7 +55,7 @@ geometry:
     child: base_link
     x: -0.30                    # [m] Translation along sensor +X (forward)
     y: 0.0                      # [m] Translation along sensor +Y (left)
-    z: 0.0                      # [m] Translation along sensor +Z (up)
+    z: -0.1                      # [m] Translation along sensor +Z (up)
     yaw: 0.0                    # [rad] Yaw rotation from parent to child around +Z
 
   supports_strafe: false        # true if the chassis supports lateral vy commands (holonomic/quadruped)

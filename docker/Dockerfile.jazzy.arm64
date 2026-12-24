@@ -1,0 +1,213 @@
+# =============================================================================
+# Odin Navigation Stack 2 (ONS2) — ROS2 Jazzy 镜像（Jetson Orin / arm64）
+# =============================================================================
+#
+# 面向 JetPack 6 / Orin 系列（宿主机 Ubuntu 22.04，arm64），在容器内提供
+# Ubuntu 24.04 + ROS 2 Jazzy 环境，避免升级宿主机系统。
+#
+# 构建（在仓库根目录、Orin 板上执行）：
+#   docker compose -f docker/docker-compose.ros2.arm64.yml build
+#
+# 或直接 docker build：
+#   docker build -f docker/Dockerfile.jazzy.arm64 \
+#     --build-arg BASE_IMAGE=docker.m.daocloud.io/library/ros:jazzy-ros-base \
+#     --build-arg USE_CN_MIRROR=true -t odin-nav:jazzy-arm64 .
+#
+# 依赖锁定（与 x86 镜像保持一致，numpy<2 保证与系统 cv_bridge 的 ABI 兼容）：
+#   numpy 1.26.4 / scipy 1.13.0 / cvxpy 1.7.5 / cvxpylayers 1.0.4
+#   setuptools 79.x（<80）
+#
+# PyTorch（arm64 重点）：
+#   默认安装 CPU 版 aarch64 wheel（与 x86 镜像一致）：
+#     USE_CN_MIRROR=true  -> https://mirror.sjtu.edu.cn/pytorch-wheels/cpu/
+#     USE_CN_MIRROR=false -> https://download.pytorch.org/whl/cpu
+#   并加 --only-binary=torch，避免在 Orin 上从源码编译 torch。
+#   如需安装 Jetson GPU 版 torch，可通过 build-arg 指定 wheel 源，例如：
+#     docker compose -f docker/docker-compose.ros2.arm64.yml build \
+#       --build-arg TORCH_INDEX_URL=https://pypi.jetson-ai-lab.io/jp6/cu126 \
+#       --build-arg TORCH_PACKAGE=torch==2.5.0
+#   （请选择与你 JetPack 版本 / 容器 Python 3.12 匹配的 wheel；使用自定义源时
+#    建议同时用 TORCH_PACKAGE 锁定版本，避免 pip 从 extra-index 选到更高版本的
+#    CPU torch。若没有匹配的 GPU wheel，默认 CPU 版 torch 也能运行，只是推理较慢。）
+#
+# 注意：
+#   - 本镜像包含 ASTRALL SDK 所需的 ARM64 库（sw01_ros_control/sdk/lib/linux/ARM64）
+#     和 Odin 驱动的 liblydHostApi_arm.a，构建时会自动按 aarch64 选择。
+#   - 容器无 X 显示，rviz2 启动后会自行退出（exit code -6），不影响导航栈；
+#     地图/航点可视化请使用 Foxglove（:8765）或 Web 控制端（:18090）。
+# =============================================================================
+
+ARG BASE_IMAGE=docker.m.daocloud.io/library/ros:jazzy-ros-base
+FROM ${BASE_IMAGE}
+
+ARG USE_CN_MIRROR=false
+# 可选的 torch 覆盖项：TORCH_PACKAGE 可为 "torch" 或 "torch==x.y.z"
+ARG TORCH_PACKAGE=torch
+ARG TORCH_INDEX_URL=
+ARG TORCH_EXTRA_INDEX_URL=
+
+ENV DEBIAN_FRONTEND=noninteractive \
+    ROS_DISTRO=jazzy \
+    LANG=C.UTF-8 \
+    LC_ALL=C.UTF-8 \
+    ROS_DOMAIN_ID=98 \
+    PYTHONPATH=/opt/odin:/opt/odin/NeuPAN
+
+LABEL org.ons2.env_only="true"
+
+# -----------------------------------------------------------------------------
+# 0. 确认构建目标为 arm64（原生 Orin 或 buildx --platform linux/arm64）
+# -----------------------------------------------------------------------------
+RUN arch="$(dpkg --print-architecture)"; \
+    if [ "${arch}" != "arm64" ]; then \
+        echo "ERROR: Dockerfile.jazzy.arm64 只能构建 arm64 目标平台（当前: ${arch}）。"; \
+        echo "       请在 Orin 上原生构建，或使用 buildx --platform linux/arm64。"; \
+        exit 1; \
+    fi
+
+# -----------------------------------------------------------------------------
+# 1. 可选：切换 apt / pip 到清华镜像
+#    arm64 的 Ubuntu 源（ports.ubuntu.com/ubuntu-ports）与 ROS2 源一并切换
+# -----------------------------------------------------------------------------
+RUN if [ "${USE_CN_MIRROR}" = "true" ]; then \
+        sed -i \
+            -e 's|http://archive.ubuntu.com/ubuntu/|https://mirrors.tuna.tsinghua.edu.cn/ubuntu/|g' \
+            -e 's|http://security.ubuntu.com/ubuntu/|https://mirrors.tuna.tsinghua.edu.cn/ubuntu/|g' \
+            -e 's|http://ports.ubuntu.com/ubuntu-ports/|https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/|g' \
+            /etc/apt/sources.list.d/ubuntu.sources 2>/dev/null || \
+        sed -i \
+            -e 's|http://archive.ubuntu.com/ubuntu/|https://mirrors.tuna.tsinghua.edu.cn/ubuntu/|g' \
+            -e 's|http://security.ubuntu.com/ubuntu/|https://mirrors.tuna.tsinghua.edu.cn/ubuntu/|g' \
+            -e 's|http://ports.ubuntu.com/ubuntu-ports/|https://mirrors.tuna.tsinghua.edu.cn/ubuntu-ports/|g' \
+            /etc/apt/sources.list 2>/dev/null || true; \
+        for f in /etc/apt/sources.list.d/ros2.list /etc/apt/sources.list.d/ros2.sources \
+                 /usr/share/ros-apt-source/ros2.sources; do \
+            if [ -f "$f" ]; then \
+                sed -i \
+                    -e 's|http://packages.ros.org/ros2/ubuntu|https://mirrors.tuna.tsinghua.edu.cn/ros2/ubuntu|g' \
+                    -e 's|Types: deb deb-src|Types: deb|g' "$f" || true; \
+            fi; \
+        done; \
+        mkdir -p /etc/pip; \
+        printf "[global]\nindex-url = https://pypi.tuna.tsinghua.edu.cn/simple\ntrusted-host = pypi.tuna.tsinghua.edu.cn\n" > /etc/pip.conf; \
+    fi
+
+# -----------------------------------------------------------------------------
+# 2. 系统依赖（与 x86 镜像一致，额外显式补齐编译所需的 dev 包）
+# -----------------------------------------------------------------------------
+RUN apt-get update && apt-get install -y --no-install-recommends \
+        build-essential \
+        cmake \
+        git \
+        curl \
+        ca-certificates \
+        pkg-config \
+        sudo \
+        python3-pip \
+        python3-dev \
+        python3-venv \
+        python3-colcon-common-extensions \
+        python3-opencv \
+        python3-requests \
+        python3-tk \
+        tmux \
+        less \
+        procps \
+        iproute2 \
+        iputils-ping \
+        usbutils \
+        libusb-1.0-0-dev \
+        libssl-dev \
+        libeigen3-dev \
+        libyaml-cpp-dev \
+        ros-jazzy-ros-base \
+        ros-jazzy-tf2-ros \
+        ros-jazzy-tf2-geometry-msgs \
+        ros-jazzy-pcl-ros \
+        ros-jazzy-pcl-conversions \
+        ros-jazzy-cv-bridge \
+        ros-jazzy-image-transport \
+        ros-jazzy-pointcloud-to-laserscan \
+        ros-jazzy-rosbridge-suite \
+        ros-jazzy-nav-msgs \
+        ros-jazzy-sensor-msgs \
+        ros-jazzy-std-srvs \
+        ros-jazzy-message-filters \
+        ros-jazzy-rosidl-default-generators \
+        ros-jazzy-rosidl-default-runtime \
+        ros-jazzy-nav2-map-server \
+        ros-jazzy-foxglove-bridge \
+        ros-jazzy-rviz2 \
+        ros-jazzy-sensor-msgs-py \
+        ros-jazzy-rclpy \
+        ros-jazzy-launch-ros \
+        ros-jazzy-visualization-msgs \
+    && rm -rf /var/lib/apt/lists/*
+
+# -----------------------------------------------------------------------------
+# 3. 仅准备目录（环境镜像不复制源码、不包含 ros2_ws 编译产物）
+# -----------------------------------------------------------------------------
+WORKDIR /opt/odin
+RUN mkdir -p /opt/odin/ros2_ws/src \
+             /opt/odin/ros2_ws/install \
+             /opt/odin/ros2_ws/scripts \
+             /opt/odin/NeuPAN \
+             /opt/odin/scripts \
+             /opt/odin/robots \
+             /opt/odin/web_console \
+             /opt/odin/sru \
+             /opt/odin/perception
+
+# -----------------------------------------------------------------------------
+# 4. NeuPAN 运行依赖（aarch64 wheel；不安装项目源码本身）
+#    保持 numpy < 2 以兼容系统 ROS2 cv_bridge 的 ABI
+# -----------------------------------------------------------------------------
+RUN printf "numpy<2\nscipy==1.13.0\ncvxpy==1.7.5\ncvxpylayers==1.0.4\nsetuptools<80\n" > /tmp/constraints.txt \
+    && python3 -m pip install --break-system-packages --no-cache-dir \
+        --ignore-installed "numpy<2" \
+    && if [ -z "${TORCH_INDEX_URL}" ]; then \
+        if [ "${USE_CN_MIRROR}" = "true" ]; then \
+            torch_index="https://mirror.sjtu.edu.cn/pytorch-wheels/cpu/"; \
+        else \
+            torch_index="https://download.pytorch.org/whl/cpu"; \
+        fi; \
+    else \
+        torch_index="${TORCH_INDEX_URL}"; \
+    fi; \
+    if [ -z "${TORCH_EXTRA_INDEX_URL}" ]; then \
+        if [ "${USE_CN_MIRROR}" = "true" ]; then \
+            extra_index="https://pypi.tuna.tsinghua.edu.cn/simple"; \
+        else \
+            extra_index="https://pypi.org/simple"; \
+        fi; \
+    else \
+        extra_index="${TORCH_EXTRA_INDEX_URL}"; \
+    fi; \
+    python3 -m pip install --break-system-packages --no-cache-dir \
+        -c /tmp/constraints.txt --prefer-binary --only-binary=torch \
+        "${TORCH_PACKAGE}" \
+        --index-url "${torch_index}" \
+        --extra-index-url "${extra_index}" \
+    && python3 -m pip install --break-system-packages --no-cache-dir --prefer-binary \
+        -c /tmp/constraints.txt \
+        "cvxpylayers==1.0.4" "cvxpy==1.7.5" rich dill "gctl==1.2" colorama \
+        scikit-learn pyyaml ecos loguru
+
+# ros2_ws 由宿主机的交叉编译/本地编译完成，产物 install/ 通过 compose 挂载进容器。
+
+# -----------------------------------------------------------------------------
+# 5. 挂载点：地图数据（与 docker-compose.ros2.arm64.yml 对应）
+# -----------------------------------------------------------------------------
+RUN mkdir -p /opt/odin/customer_file \
+             /opt/odin/maps/relocalization \
+             /opt/odin/maps/grid \
+             /opt/odin/maps/pcd
+
+# -----------------------------------------------------------------------------
+# 6. 入口脚本
+# -----------------------------------------------------------------------------
+COPY docker/entrypoint.ros2.sh /opt/odin/entrypoint.ros2.sh
+RUN chmod +x /opt/odin/entrypoint.ros2.sh
+
+ENTRYPOINT ["/opt/odin/entrypoint.ros2.sh"]
+CMD ["shell"]

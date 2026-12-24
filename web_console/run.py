@@ -5,9 +5,10 @@ import argparse
 import os
 import threading
 
-from web_console.hub import MonitorStateHub
+from web_console.hub import REPO_ROOT, MonitorStateHub
 from web_console.safety import StallDetector
 from web_console.server import make_server
+from web_console.stack import build_stack_for_profile
 
 
 def parse_args():
@@ -25,6 +26,12 @@ def parse_args():
     parser.add_argument("--stall-window-sec", type=float, default=30.0)
     parser.add_argument("--stall-radius-m", type=float, default=0.20)
     parser.add_argument("--ros-version", choices=["1", "2"], default=os.environ.get("ROS_VERSION"))
+    parser.add_argument("--profile", "--stack-profile", dest="stack_profile",
+                        default=os.environ.get("ONS2_STACK_PROFILE", ""),
+                        help="Robot profile name (robots/<name>/robot.yaml); default: auto-detect running tmux session, else sw01")
+    parser.add_argument("--stack-session", default="", help="Override tmux session name")
+    parser.add_argument("--stack-start-script", default="", help="Override navigation start script")
+    parser.add_argument("--stack-stop-script", default="", help="Override navigation stop script")
     return parser.parse_args()
 
 
@@ -45,12 +52,23 @@ def main():
     else:
         _ensure_fastdds_large_shm()
         from web_console import ros2_adapter as adapter
+    try:
+        stack = build_stack_for_profile(
+            REPO_ROOT, args.stack_profile or None,
+            session=args.stack_session or None,
+            start_script=args.stack_start_script or None,
+            stop_script=args.stack_stop_script or None,
+        )
+    except ValueError as exc:
+        raise SystemExit("web_console: {}".format(exc))
     hub = MonitorStateHub(stall_detector=StallDetector(window_sec=args.stall_window_sec,
-                                                       stall_radius_m=args.stall_radius_m))
+                                                       stall_radius_m=args.stall_radius_m),
+                          stack=stack)
     server = make_server(args.host, args.port, hub, enable_tls=not args.no_tls)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     scheme = "http" if args.no_tls else "http/https"
-    print("ONS2 web console: {}://{}:{} (ROS {})".format(scheme, args.host, args.port, ros_version), flush=True)
+    print("ONS2 web console: {}://{}:{} (ROS {}, profile={}, session={})".format(
+        scheme, args.host, args.port, ros_version, stack.profile, stack.session), flush=True)
     try:
         adapter.run(args, hub)
     except KeyboardInterrupt:

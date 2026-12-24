@@ -3,7 +3,7 @@
 #
 # 使用（仓库根目录）：
 #   docker compose -f docker/docker-compose.ros2.yml build
-#   docker compose -f docker/docker-compose.ros2.yml run --rm odin-nav
+#   docker compose -f docker/docker-compose.ros2.yml run --rm --name odin-nav odin-nav
 #   # 进入容器 shell 后再执行：bash scripts/ons2_sw01.sh --map=NAME
 #
 # 详细说明见 docs/docker_ros2.zh-CN.md
@@ -19,7 +19,7 @@ services:
         # 国内网络：基础镜像走 daocloud，apt/pip 走清华源，torch 走 SJTU 源
         BASE_IMAGE: docker.m.daocloud.io/library/ros:jazzy-ros-base
         USE_CN_MIRROR: "true"
-    container_name: odin-nav-jazzy
+    container_name: odin-nav
 
     # DDS 发现最简单的方式
     network_mode: host
@@ -39,19 +39,23 @@ services:
       - ROS_DOMAIN_ID=98
 
     volumes:
-      # 栅格地图（<name>.yaml + <name>.pgm），与宿主机仓库同路径
-      # 注意：目录内需保留仓库自带的 empty.yaml / empty.pgm（无图导航用）
-      - ../ros2_ws/src/map_planner/maps:/opt/odin/ros2_ws/src/map_planner/maps
+      # 环境镜像不包含项目源码与 ros2_ws 编译产物，运行时全部挂载
+      - ../ros2_ws/install:/opt/odin/ros2_ws/install:ro
+      # src 包含 launch/config 以及 map_planner/maps 地图文件
+      - ../ros2_ws/src:/opt/odin/ros2_ws/src
+      - ../ros2_ws/scripts:/opt/odin/ros2_ws/scripts:ro
+      - ../NeuPAN:/opt/odin/NeuPAN
+      - ../scripts:/opt/odin/scripts
+      - ../robots:/opt/odin/robots
+      - ../web_console:/opt/odin/web_console
+      - ../sru:/opt/odin/sru
+      - ../perception:/opt/odin/perception
       # Odin 重定位地图（<name>.bin）
       - ../customer_file:/opt/odin/customer_file
       # ons2 脚本运行日志（脚本写入 $HOME/go2_logs）
       - ./logs/ros2:/root/go2_logs
       # 点云等地图处理中间文件（可选）
       - ./maps/pcd:/opt/odin/maps/pcd
-      # 开发时可将工作区挂载进容器（可选）
-      # - ../robots:/opt/odin/robots
-      # - ../scripts:/opt/odin/scripts
-      # - ../ros2_ws/src:/opt/odin/ros2_ws/src
 
     stdin_open: true
     tty: true

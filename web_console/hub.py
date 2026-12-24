@@ -12,7 +12,7 @@ from web_console.intercom import AudioIntercom
 from web_console.mission import MissionController
 from web_console.recorder import HEAVY_TYPES, BagRecorder
 from web_console.safety import StallDetector
-from web_console.stack import NavStack
+from web_console.stack import NavStack, build_stack_for_profile
 from web_console.teleop import NavigationAndTeleopController
 
 API_VERSION = 2
@@ -24,14 +24,15 @@ class MonitorStateHub:
     """Central thread-safe state hub shared between ROS callbacks and the HTTP server."""
 
     def __init__(self, stall_detector: Optional[StallDetector] = None,
-                 intercom: Optional[AudioIntercom] = None):
+                 intercom: Optional[AudioIntercom] = None,
+                 stack: Optional[NavStack] = None):
         self.console = ConsoleState()
         self.stall = stall_detector or StallDetector()
         self.camera = OnDemandImageGate(subscribe_fn=lambda: None, unsubscribe_fn=lambda: None, default_fps=8.0)
         self.intercom = intercom or AudioIntercom()
         self.nav = NavigationAndTeleopController()
         self.mission = MissionController()
-        self.stack = NavStack(repo_root=REPO_ROOT)
+        self.stack = stack if stack is not None else build_stack_for_profile(REPO_ROOT)
         self.recorder = BagRecorder(bag_root=BAG_ROOT, repo_root=REPO_ROOT)
         self._list_topics: Callable[[], dict] = lambda: {}
         self._lock = threading.Lock()

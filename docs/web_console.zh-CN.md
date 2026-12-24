@@ -50,6 +50,16 @@ source /opt/ros/noetic/setup.bash && source ros_ws/devel/setup.bash
 ROS_VERSION=1 /usr/bin/python3 -m web_console.run --port 18090
 ```
 
+> **机器人 profile 与导航栈脚本**：默认按 `robots/<profile>/robot.yaml` 自动识别：
+> 优先选当前已有 tmux 会话（`ons2_<profile>`）的 profile，否则回退 `sw01`；
+> 对应启停脚本为 `scripts/ons2_<profile>.sh` / `scripts/ons2_<profile>_stop.sh`。
+> 也可显式指定（或通过环境变量 `ONS2_STACK_PROFILE`）：
+> ```bash
+> python3 -m web_console.run --port 18090 --profile my_robot
+> ```
+> 局部规划器选项从 `local_planner.backends` 读取（例如 my_robot 仅提供 NeuPAN），
+> 会话名从启动脚本的 `SESSION` 读取；均可用 `--stack-session` / `--stack-start-script` / `--stack-stop-script` 覆盖。
+
 常用启动参数：
 
 | 参数 | 默认值 | 说明 |
@@ -63,6 +73,9 @@ ROS_VERSION=1 /usr/bin/python3 -m web_console.run --port 18090
 | `--cmd-vel-topic` | `/cmd_vel` | 遥控速度发布话题 |
 | `--image-topic` | `/odin1/image/compressed` | 按需相机订阅话题 |
 | `--stall-window-sec` / `--stall-radius-m` | `30` / `0.20` | 原地卡滞告警时间窗口（秒）与位移半径（米） |
+| `--profile` / `--stack-profile` | 自动识别 | 机器人档案名（`robots/<name>/robot.yaml`）；默认按运行中的 `ons2_<profile>` tmux 会话选择，否则 `sw01` |
+| `--stack-session` | 从脚本读取 | 覆盖导航栈 tmux 会话名 |
+| `--stack-start-script` / `--stack-stop-script` | `scripts/ons2_<profile>*.sh` | 覆盖导航启停脚本路径 |
 
 ### 1.3 浏览器访问与网络说明
 

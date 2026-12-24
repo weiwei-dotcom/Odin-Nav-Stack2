@@ -6,50 +6,83 @@
 适用于宿主机为 Ubuntu 22.04（或其它非 24.04 发行版）、不想在本机装 ROS 2 Jazzy 的场景。
 宿主机为 Ubuntu 24.04 且已装 ROS 2 Jazzy 时，可直接按 [01 · 快速开始](usage/01_quick_start.zh-CN.md) 本机运行，无需 Docker。
 
-> 本容器只面向 **x86_64**（ROS 2 Jazzy 官方镜像 + SW01 SDK 的 `x86_64` 库）。
+> x86_64 使用 `docker/Dockerfile.jazzy` + `docker/docker-compose.ros2.yml`（ROS 2 Jazzy 环境 + SW01 SDK 的 `x86_64` 库）。
+> **Jetson Orin（Ubuntu 22.04 / arm64）**使用 `docker/Dockerfile.jazzy.arm64` + `docker/docker-compose.ros2.arm64.yml`（见 [§8](#8-jetson-orinarm64)）。
 > Jetson（ROS 1 Noetic）请继续使用 [docker/docker-compose.yml](../docker/docker-compose.yml)。
 
-## 0. 文件清单
+## 0. 文件与运行方式
+
+当前镜像是**纯环境镜像**：只包含编译/运行时依赖，不包含项目源码和 `ros2_ws/install` 编译产物。
+源码、编译产物、地图和配置都在启动容器时通过 compose 从宿主机挂载。
 
 | 文件 | 作用 |
 |---|---|
-| `docker/Dockerfile.jazzy` | 构建 `odin-nav:jazzy` 镜像（Ubuntu 24.04 + ROS 2 Jazzy + NeuPAN 依赖 + colcon 编译整个 `ros2_ws`） |
-| `docker/docker-compose.ros2.yml` | 运行容器（主机网络、USB 直通、地图与日志挂载） |
-| `docker/entrypoint.ros2.sh` | 容器入口：自动 `source /opt/ros/jazzy` 与 `/opt/odin/ros2_ws/install`，默认进入交互 bash |
+| `docker/Dockerfile.jazzy` | 构建 x86 环境镜像 `odin-nav:jazzy` |
+| `docker/docker-compose.ros2.yml` | 运行 x86 容器（挂载源码、`ros2_ws/install`、地图、配置和日志） |
+| `docker/Dockerfile.jazzy.arm64` | 构建 arm64 环境镜像 `odin-nav:jazzy-arm64`（Jetson Orin） |
+| `docker/docker-compose.ros2.arm64.yml` | 运行 arm64 容器 |
+| `docker/entrypoint.ros2.sh` | 容器入口：加载 ROS 2 与挂载的 `install/setup.bash` |
+| `scripts/build_x86.sh` | 自动检测/构建 x86 环境镜像，并本地编译 `ros2_ws` 到 `ros2_ws/install` |
+| `scripts/build_arm64.sh` | 本地 x86 交叉编译 arm64 `ros2_ws` 到 `ros2_ws/install_arm64`；本地镜像缺失时自动构建 arm64 环境镜像 |
+| `scripts/deploy_arm64.sh` | 将 arm64 编译产物及运行文件通过 SSH/rsync 同步到机器人 |
+| `scripts/start.sh` | 统一 Docker 启动入口：x86 本地 / arm64 机器人本地 / arm64 SSH 远程启动 |
 
-镜像内的目录结构（与宿主机仓库一一对应）：
+容器内路径（通过 compose 挂载自宿主机仓库）：
 
-| 镜像内路径 | 内容 |
-|---|---|
-| `/opt/odin` | 仓库根目录（也是容器默认工作目录） |
-| `/opt/odin/ros2_ws` | 已 `colcon build --symlink-install` 的工作空间 |
-| `/opt/odin/NeuPAN` | 以可编辑方式 `pip install -e` 安装的 NeuPAN |
-| `/opt/odin/scripts`、`/opt/odin/robots` | 启动脚本与平台档案 |
-| `/opt/odin/ros2_ws/src/map_planner/maps` | 栅格地图目录（**会挂载宿主机同路径**） |
-| `/opt/odin/customer_file` | Odin 重定位地图 `.bin` 目录（**会挂载宿主机同路径**） |
-| `/root/go2_logs` | `ons2_*.sh` 的运行日志（**挂载到 `docker/logs/ros2`**） |
+| 容器内路径 | 宿主机来源 | 说明 |
+|---|---|---|
+| `/opt/odin` | 入口工作目录 | 仓库根目录 |
+| `/opt/odin/ros2_ws/install` | `ros2_ws/install` | 编译产物；arm64 机器人上由 `deploy_arm64.sh` 从 `install_arm64` 同步 |
+| `/opt/odin/ros2_ws/src` | `ros2_ws/src` | 含 `map_planner/maps`、launch、`control_command.yaml` 等配置 |
+| `/opt/odin/ros2_ws/scripts` | `ros2_ws/scripts` | 运行辅助脚本 |
+| `/opt/odin/NeuPAN`、`scripts`、`robots`、`web_console`、`sru`、`perception` | 仓库同名目录 | 源码、配置、启动脚本 |
+| `/opt/odin/customer_file` | `customer_file` | Odin 重定位地图 `.bin` |
+| `/root/go2_logs` | `docker/logs/ros2` | `ons2_*.sh` 运行日志 |
+| `/opt/odin/maps/pcd` | `docker/maps/pcd` | 点云等中间文件 |
+
+> 容器名统一为 `odin-nav`（compose 中 `container_name: odin-nav`）。
+> 使用 `docker compose run` 时它是一次性容器，不会采用 `container_name`，所以启动命令要加 `--name odin-nav`。
 
 ## 1. 前置条件
 
 - 宿主机已安装 Docker 与 Docker Compose v2（`docker compose version` 可用）。
-- 宿主机 USB 权限：容器已使用 `privileged: true` + `/dev/bus/usb` 直通，通常无需配置 udev；
-  如希望宿主机自身也能在非 root 下访问 Odin1，按 [README §4.1.2](../README.zh-CN.md#412-odin1-usb-规则) 配置
-  `/etc/udev/rules.d/99-odin-usb.rules`。
-- 已在宿主机仓库根目录执行过子模块初始化（驱动源码在镜像编译时被复制进去，**必须在 build 之前完成**）：
+- 宿主机 USB 权限：容器使用 `privileged: true` + `/dev/bus/usb` 直通；宿主访问 Odin1 的 udev 规则见 [README §4.1.2](../README.zh-CN.md#412-odin1-usb-规则)。
+- 已在仓库根目录初始化驱动子模块（**编译 `ros2_ws` 前完成**）：
   ```bash
   git submodule update --init ros2_ws/src/odin_ros_driver
   ```
+- 准备地图文件（源码仓库通常不包含，需自行放入）：
+  - 栅格地图：`ros2_ws/src/map_planner/maps/<name>.yaml`、`<name>.pgm`（保留 `empty.yaml` / `empty.pgm`）
+  - 重定位地图：`customer_file/<name>.bin`
+- 仅在 **arm64 交叉编译/部署** 时需要：
+  - 本地 qemu binfmt：存在 `/proc/sys/fs/binfmt_misc/qemu-aarch64`；没有时执行：
+    ```bash
+    docker run --privileged --rm docker.m.daocloud.io/tonistiigi/binfmt --install arm64
+    ```
+  - 机器人可 SSH 连接（默认用户 `ssr`、默认密码 `123456`，脚本认证失败时会提示重新输入）；机器人上需要有 Docker、`rsync` 和项目目录 `/home/ssr/odin-test/Odin-Nav-Stack2`。
 
-> 修改了 `ros2_ws`、`scripts`、`NeuPAN` 等源码后，需要重新构建镜像（见 [§6](#6-日常维护与重建)）；
-> 仅改 `ros2_ws` 源码时，也可用 §6 的绑定挂载方式只重编译工作空间而不重建镜像。
+> 修改源码不再需要重建镜像；只有 Dockerfile 或系统/Python 依赖变化时才重建环境镜像。
 
-## 2. 构建镜像
+## 2. 环境镜像与项目编译
 
-镜像名为 `odin-nav:jazzy`，约 5.8 GB。以下命令均在**仓库根目录**执行。
+### 2.1 x86 环境镜像与编译
 
-### 2.1 国内网络（推荐，已实测）
+推荐直接使用脚本，它会自动完成镜像检测、权限修复和增量编译：
 
-基础镜像走 daocloud，apt / ROS 2 / pip 走清华源，torch CPU 轮子走 SJTU 源：
+```bash
+bash scripts/build_x86.sh
+```
+
+脚本行为：
+
+1. 检查本地 `odin-nav:jazzy` 是否存在、架构是否为 `amd64`、是否带有 `org.ons2.env_only=true` 标签；
+2. 不满足时自动用 `docker/Dockerfile.jazzy` 构建环境镜像；
+3. 自动修复历史构建目录中 root 属主文件；
+4. 启动编译容器，挂载 `NeuPAN`、`sru`、`ros2_ws/src`、`build`、`install`、`log`，执行增量 `colcon build`。
+
+编译产物：`ros2_ws/install/`。
+
+手动构建镜像（可选，国内网络参数）：
 
 ```bash
 docker build -f docker/Dockerfile.jazzy \
@@ -58,39 +91,43 @@ docker build -f docker/Dockerfile.jazzy \
   -t odin-nav:jazzy .
 ```
 
-也可以用 compose 构建（`docker-compose.ros2.yml` 已把上面两个参数设为默认值）：
+验证镜像：
 
 ```bash
-docker compose -f docker/docker-compose.ros2.yml build
-```
+docker image inspect --format '{{.Architecture}} {{ index .Config.Labels "org.ons2.env_only" }}' odin-nav:jazzy
+# 预期: amd64 true
 
-耗时参考：apt 依赖层约 1–2 分钟，pip 依赖层约 3–4 分钟，colcon 编译约 1 分钟。
-
-### 2.2 海外网络（官方源）
-
-```bash
-docker build -f docker/Dockerfile.jazzy -t odin-nav:jazzy .
-```
-
-若使用 compose，把 `docker/docker-compose.ros2.yml` 的 `build.args` 中
-`BASE_IMAGE` 改为 `ros:jazzy-ros-base`、`USE_CN_MIRROR` 改为 `"false"`。
-
-### 2.3 构建后验证
-
-```bash
-docker images odin-nav:jazzy
-
-docker run --rm odin-nav:jazzy bash -lc '
-  python3 -c "import numpy, scipy, cvxpy, sklearn, torch, neupan; \
+docker run --rm \
+  -v "$PWD/NeuPAN:/opt/odin/NeuPAN:ro" \
+  odin-nav:jazzy bash -lc '
+  python3 -c "import numpy, scipy, cvxpy, cvxpylayers, sklearn, torch, neupan; \
     print(\"numpy\", numpy.__version__, \"torch\", torch.__version__)"
-  ros2 pkg list | grep -E "ons2_bringup|neupan_ros|odin_ros_driver|sw01_ros_control|atomic_move|map_planner"
 '
 ```
 
-预期输出中 `numpy` 为 **1.26.4**（必须 `< 2`，见 [§7 常见问题](#7-常见问题)），
-且能看到 `ons2_bringup`、`neupan_ros`、`sw01_ros_control` 等包。
+`numpy` 应为 **1.26.4**（必须 `< 2`，见 [§7 常见问题](#7-常见问题)）。环境镜像不含 `ros2_ws` 编译产物，`ros2 pkg list` 需在挂载 `ros2_ws/install` 后查看。
 
-### 2.4 依赖版本锁定（不要随意放开）
+### 2.2 arm64 环境镜像与交叉编译
+
+在本地 x86 上执行：
+
+```bash
+bash scripts/build_arm64.sh
+```
+
+脚本行为：
+
+1. 检查 qemu-aarch64 binfmt；
+2. 检查本地 `odin-nav:jazzy-arm64` 是否存在、架构是否为 `arm64`、是否带 `org.ons2.env_only=true` 标签；不满足时自动用 `docker/Dockerfile.jazzy.arm64` 构建环境镜像；
+3. 自动修复历史构建目录中 root 属主文件；
+4. 用 `docker run --platform linux/arm64` 启动编译容器，挂载 `NeuPAN`、`sru`、`ros2_ws/src`、`build_arm64`、`install_arm64`、`log_arm64`，执行增量 `colcon build`。
+
+编译产物：`ros2_ws/install_arm64/`。
+
+> qemu 模拟 arm64 首次启动/构建较慢，之后可复用 `build_arm64`/`install_arm64` 增量缓存。
+> 编译时已绕过镜像 entrypoint，避免重复加载已有工作空间；终端会显示 colcon 动态进度行。
+
+### 2.3 依赖版本锁定（不要随意放开）
 
 | 包 | 版本 | 原因 |
 |---|---|---|
@@ -103,18 +140,18 @@ docker run --rm odin-nav:jazzy bash -lc '
 
 这些约束写在 `docker/Dockerfile.jazzy` 的 `/tmp/constraints.txt` 中。
 
-## 3. 准备地图目录
+## 3. 地图与配置文件
 
-`scripts/ons2_sw01.sh` 读取的是仓库内固定路径，容器通过挂载把它们映射到宿主机：
+`scripts/ons2_*.sh` 读取的是仓库内固定路径，容器通过挂载映射到宿主机：
 
 | 内容 | 宿主机路径（相对仓库根） | 容器内路径 | 说明 |
 |---|---|---|---|
 | 栅格地图 `<name>.yaml` + `<name>.pgm` | `ros2_ws/src/map_planner/maps/` | 同左 | `--map=<name>` 使用；**须保留仓库自带的 `empty.yaml` / `empty.pgm`**（无图导航用） |
 | Odin 重定位地图 `<name>.bin` | `customer_file/` | `/opt/odin/customer_file/` | 与栅格地图同名 |
-| 运行日志 | `docker/logs/ros2/` | `/root/go2_logs/` | `ons2_sw01.sh` 各窗口的 `tee` 日志 |
+| 运行日志 | `docker/logs/ros2/` | `/root/go2_logs/` | `ons2_*.sh` 各窗口的 `tee` 日志 |
 | 点云等处理中间文件 | `docker/maps/pcd/` | `/opt/odin/maps/pcd/` | 可选 |
 
-首次使用先创建宿主机目录：
+本地直接运行 x86 compose 时，建议先创建目录：
 
 ```bash
 mkdir -p customer_file docker/logs/ros2 docker/maps/pcd
@@ -128,9 +165,11 @@ ros2_ws/src/map_planner/maps/site_a.pgm
 customer_file/site_a.bin
 ```
 
-> 每次启动 `ons2_sw01.sh` 时，脚本会自动改写**容器内**的
+> 每次启动 `ons2_*.sh` 时，脚本会自动改写
 > `/opt/odin/ros2_ws/src/odin_ros_driver/config/control_command.yaml`
-> 中的 `relocalization_map_abs_path`。该文件在镜像层内，容器退出即自动还原，无需手动维护。
+> 中的 `relocalization_map_abs_path`。该文件现在是宿主机 `ros2_ws/src` 的挂载文件，修改会写回宿主机源码；提交前如不需要这些运行时改动，请检查该文件。
+>
+> 部署到机器人时，`deploy_arm64.sh` 会自动同步 `ros2_ws/src`（含地图/配置）和 `customer_file`；本地需先准备好地图文件。
 
 ## 4. 启动容器
 
@@ -138,12 +177,32 @@ customer_file/site_a.bin
 > 所以请先进入一个交互式容器 shell，再在容器内启动 / 停止导航栈；
 > 不要用 `docker run ... bash scripts/ons2_sw01.sh` 这种一次性命令。
 
-### 4.1 方式 A：compose（推荐）
+### 4.1 方式 A：start.sh / compose（推荐）
+
+统一使用启动脚本（内部封装了 compose 命令和 arm64 SSH 启动）：
 
 ```bash
-# 进入容器（entrypoint 会自动 source ROS 2 环境；默认工作目录 /opt/odin）
-docker compose -f docker/docker-compose.ros2.yml run --rm odin-nav
+# x86 本地启动
+bash scripts/start.sh x86
+
+# arm64 机器人本机启动（不加 IP 默认本地）
+bash scripts/start.sh arm64
+
+# 从开发机 SSH 到 arm64 机器人启动（默认密码 123456）
+bash scripts/start.sh arm64 192.168.10.150
 ```
+
+等价的 compose 命令：
+
+```bash
+# x86
+docker compose -f docker/docker-compose.ros2.yml run --rm --name odin-nav odin-nav
+
+# arm64 本机
+docker compose -f docker/docker-compose.ros2.arm64.yml run --rm --name odin-nav odin-nav
+```
+
+> `docker compose run` 不会使用 compose 的 `container_name`，因此脚本内部和上面的 compose 命令都显式加了 `--name odin-nav`；退出后容器自动删除。
 
 容器内就是一个已配置好的 bash，提示符下即可运行启动脚本：
 
@@ -169,12 +228,20 @@ bash scripts/ons2_sw01.sh --map=site_a
 
 ```bash
 docker run -it --rm \
-  --name odin-nav-jazzy \
+  --name odin-nav \
   --network host \
   --privileged \
   -v /dev/bus/usb:/dev/bus/usb \
   -e ROS_DOMAIN_ID=98 \
-  -v "$PWD/ros2_ws/src/map_planner/maps:/opt/odin/ros2_ws/src/map_planner/maps" \
+  -v "$PWD/NeuPAN:/opt/odin/NeuPAN" \
+  -v "$PWD/ros2_ws/src:/opt/odin/ros2_ws/src" \
+  -v "$PWD/ros2_ws/install:/opt/odin/ros2_ws/install:ro" \
+  -v "$PWD/ros2_ws/scripts:/opt/odin/ros2_ws/scripts:ro" \
+  -v "$PWD/scripts:/opt/odin/scripts" \
+  -v "$PWD/robots:/opt/odin/robots" \
+  -v "$PWD/web_console:/opt/odin/web_console" \
+  -v "$PWD/sru:/opt/odin/sru" \
+  -v "$PWD/perception:/opt/odin/perception" \
   -v "$PWD/customer_file:/opt/odin/customer_file" \
   -v "$PWD/docker/logs/ros2:/root/go2_logs" \
   -v "$PWD/docker/maps/pcd:/opt/odin/maps/pcd" \
@@ -224,7 +291,7 @@ bash scripts/ons2_sw01_mapping.sh --map=site_a
 脚本会改写容器内 `/opt/odin/ros2_ws/src/odin_ros_driver/config/control_command.yaml`：
 `custom_map_mode: 1`、`recorddata: <0|1>`、`use_host_ros_time: 1`，以及
 `mapping_result_dest_dir` / `mapping_result_file_name`（指向 `customer_file/<name>.bin`）。
-容器退出后镜像层内的修改自动丢弃。
+现在 `ros2_ws/src` 是宿主机挂载目录，配置修改会写回宿主机源文件；如不想提交运行时改动，请在提交前检查 `control_command.yaml`。
 
 建图过程中可用 Foxglove（`ws://<宿主机IP>:8765`）或 rosbridge（`ws://<宿主机IP>:9090`）观察点云与轨迹。
 
@@ -286,7 +353,7 @@ tmux attach -t ons2_sw01 \; select-window -t control
 或者另开一个容器内 shell 执行（注意新 shell 需要自行 source）：
 
 ```bash
-docker exec -it <container> bash -lc '
+docker exec -it odin-nav bash -lc '
   source /opt/ros/jazzy/setup.bash && source /opt/odin/ros2_ws/install/setup.bash
   export ROS_DOMAIN_ID=98
   python3 /opt/odin/ros2_ws/scripts/test_nav_control_ros2.py --allow-motion
@@ -303,9 +370,9 @@ docker exec -it <container> bash -lc '
 - **Web 控制端（`:18090`）**：在容器内另开一个 tmux 窗口或执行 `docker compose run` 的另一个 shell：
   ```bash
   # 容器内
-  python3 -m web_console.run --port 18090
+  python3 -m web_console.run --port 18090 --profile sw01
   ```
-  然后浏览器打开 `http://<宿主机IP>:18090`。详见 [Web 控制端指南](web_console.zh-CN.md)。
+  然后浏览器打开 `http://<宿主机IP>:18090`；`--profile` 可按实际机器人改成 `my_robot` 或留空自动识别。详见 [Web 控制端指南](web_console.zh-CN.md)。
 - **Foxglove（`:8765`）** / **rosbridge（`:9090`）**：由 `ons2_sw01.sh` 自动拉起，
   连接 `ws://<宿主机IP>:8765`（Foxglove WebSocket）或 `ws://<宿主机IP>:9090`（rosbridge）。
 
@@ -320,83 +387,289 @@ source /opt/odin/ros2_ws/install/setup.bash
 export ROS_DOMAIN_ID=98
 ```
 
-## 5. 一次完整操作示例
+## 5. 从源码到机器人运行（arm64 部署流程）
+
+`scripts/deploy_arm64.sh` 只负责**同步**，不再重新编译。推荐把“编译”和“部署”分开：
+
+### 5.1 首次初始化：机器人没有源码、没有镜像
+
+1. 本地准备子模块、地图、SSH 连通和 qemu binfmt（见 [§1](#1-前置条件)）。
+
+2. 首次把完整项目源码和 `docker/` 配置同步到机器人（部署脚本只同步运行文件和编译产物，不传 `docker/` 目录）：
+
+   ```bash
+   ssh ssr@192.168.10.150 'mkdir -p /home/ssr/odin-test/Odin-Nav-Stack2'
+
+   rsync -az \
+     --exclude '.git/' \
+     --exclude 'ros2_ws/build/' \
+     --exclude 'ros2_ws/install/' \
+     --exclude 'ros2_ws/log/' \
+     --exclude 'ros2_ws/build_arm64/' \
+     --exclude 'ros2_ws/install_arm64/' \
+     --exclude 'ros2_ws/log_arm64/' \
+     ./ \
+     ssr@192.168.10.150:/home/ssr/odin-test/Odin-Nav-Stack2/
+   ```
+
+3. 本地交叉编译 arm64 产物：
+
+   ```bash
+   bash scripts/build_arm64.sh
+   ```
+
+   产物写入 `ros2_ws/install_arm64/`。
+
+4. 将 arm64 环境镜像传到机器人（只需一次，或依赖变化后重建时再传）：
+
+   ```bash
+   docker save odin-nav:jazzy-arm64 | gzip -1 | \
+     ssh ssr@192.168.10.150 'gunzip | docker load'
+   ```
+
+   也可以在机器人上原生构建环境镜像：
+
+   ```bash
+   ssh ssr@192.168.10.150
+   cd /home/ssr/odin-test/Odin-Nav-Stack2
+   docker compose -f docker/docker-compose.ros2.arm64.yml build
+   ```
+
+   注意本地的 x86 镜像 `odin-nav:jazzy` 不能给 Orin 使用；机器人需要 `odin-nav:jazzy-arm64`。
+
+5. 同步编译产物、地图、配置和运行脚本：
+
+   ```bash
+   bash scripts/deploy_arm64.sh 192.168.10.150
+   ```
+
+   `deploy_arm64.sh` 说明：
+
+   - 默认 SSH 密码为 `123456`；认证失败时会提示重新输入密码。也可用第二个参数或环境变量覆盖：
+     ```bash
+     bash scripts/deploy_arm64.sh 192.168.10.150 <密码>
+     ROBOT_PASSWORD=<密码> bash scripts/deploy_arm64.sh 192.168.10.150
+     ```
+   - 默认用户 `ssr`，远端项目目录固定为 `/home/ssr/odin-test/Odin-Nav-Stack2`（可用 `REMOTE_USER` / `REMOTE_ROOT` 覆盖）。
+   - 自动创建远端运行目录：`customer_file`、`docker/logs/ros2`、`docker/maps/pcd`、`ros2_ws/install`、`ros2_ws/src` 等。
+   - `ros2_ws/install_arm64/` 通过 `--delete` 覆盖远端 `ros2_ws/install/`，旧 x86 产物会被替换为 arm64 产物。
+   - 同步 `ros2_ws/src`（含地图、launch、`control_command.yaml`）、`customer_file`、`scripts`、`robots`、`NeuPAN`、`web_console`、`sru`、`perception`、`ros2_ws/scripts`；非 `install` 目录不删除远端独有文件，同名文件会被本地覆盖。
+   - 不会同步 `docker/` 目录和环境镜像。
+
+6. 启动机器人容器：
+
+   在本地开发机直接通过脚本 SSH 启动（默认密码 `123456`）：
+
+   ```bash
+   bash scripts/start.sh arm64 192.168.10.150
+   ```
+
+   也可以登录机器人后本机启动：
+
+   ```bash
+   ssh ssr@192.168.10.150
+   cd /home/ssr/odin-test/Odin-Nav-Stack2
+   bash scripts/start.sh arm64
+   ```
+
+   等价 compose 命令：
+
+   ```bash
+   docker compose -f docker/docker-compose.ros2.arm64.yml \
+     run --rm --name odin-nav odin-nav
+   ```
+
+   进入容器后按 profile 启动：
+
+   ```bash
+   # my_robot profile
+   bash scripts/ons2_my_robot.sh --map=<地图名>
+
+   # sw01 profile
+   bash scripts/ons2_sw01.sh --map=<地图名>
+   ```
+
+   查看控制台：
+
+   ```bash
+   tmux attach -t ons2_my_robot \; select-window -t control
+   ```
+
+### 5.2 日常更新（多台机器人）
 
 ```bash
-cd ~/Odin-Nav-Stack2
+# 1. 本地改代码后只编译一次
+bash scripts/build_arm64.sh
 
-# 1) 准备目录与地图（示例地图名 site_a）
-mkdir -p customer_file docker/logs/ros2 docker/maps/pcd
-cp /path/to/site_a.yaml ros2_ws/src/map_planner/maps/
-cp /path/to/site_a.pgm  ros2_ws/src/map_planner/maps/
-cp /path/to/site_a.bin  customer_file/
+# 2. 分别同步到多台机器人，不会重复编译
+bash scripts/deploy_arm64.sh 192.168.10.150
+bash scripts/deploy_arm64.sh 192.168.10.151
 
-# 2) 构建镜像（只需一次）
-docker build -f docker/Dockerfile.jazzy \
-  --build-arg BASE_IMAGE=docker.m.daocloud.io/library/ros:jazzy-ros-base \
-  --build-arg USE_CN_MIRROR=true -t odin-nav:jazzy .
-
-# 3) 进容器
-docker compose -f docker/docker-compose.ros2.yml run --rm odin-nav
-
-# ---- 以下在容器内 ----
-bash scripts/ons2_sw01.sh --map=site_a     # 通过闸门后自动拉起全栈
-tmux attach -t ons2_sw01 \; select-window -t control   # 交互控制台
-# ... 发送任务 ...
-bash scripts/ons2_sw01_stop.sh             # 停止全栈
-exit                                       # 退出容器
+# 3. 启动目标机器人容器（默认密码 123456）
+bash scripts/start.sh arm64 192.168.10.150
 ```
+
+- 只改地图/配置、不改需要编译的代码：可跳过 `build_arm64.sh`，直接执行 `deploy_arm64.sh`。
+- 修改了 `docker/` 配置：需要单独同步一次，例如：
+  ```bash
+  rsync -az docker/ ssr@192.168.10.150:/home/ssr/odin-test/Odin-Nav-Stack2/docker/
+  ```
+- 修改了 `Dockerfile` 或依赖：本地重建 `odin-nav:jazzy-arm64`，再传一次镜像到机器人。
 
 ## 6. 日常维护与重建
 
 ```bash
-# 重新构建镜像（源码/依赖有变化时；已缓存层会复用）
-docker compose -f docker/docker-compose.ros2.yml build
-
-# 查看容器日志/镜像占用
+# 查看镜像/容器
+docker images | grep odin-nav
 docker ps -a
-docker images odin-nav:jazzy
 
-# 清理镜像（需要时）
-docker rmi odin-nav:jazzy
+# x86 增量编译
+bash scripts/build_x86.sh
+
+# arm64 增量交叉编译
+bash scripts/build_arm64.sh
+
+# 强制全量重编（需要时）
+rm -rf ros2_ws/build ros2_ws/install ros2_ws/log
+bash scripts/build_x86.sh
+
+rm -rf ros2_ws/build_arm64 ros2_ws/install_arm64 ros2_ws/log_arm64
+bash scripts/build_arm64.sh
 ```
 
-- 只改了**地图**：无需重建镜像，重启 `ons2_sw01.sh` 即可。
-- 改了 **ROS 2 源码 / 脚本 / NeuPAN / `docker/Dockerfile.jazzy`**：需重新 `build`。
-- 开发期推荐用**绑定挂载**把构建产物输出到宿主机（无需重建 5.8 GB 镜像）：
-
-  ```bash
-  mkdir -p ros2_ws/build ros2_ws/install
-  docker run --rm \
-    -v "$PWD/ros2_ws/build:/opt/odin/ros2_ws/build" \
-    -v "$PWD/ros2_ws/install:/opt/odin/ros2_ws/install" \
-    odin-nav:jazzy bash -lc \
-      'source /opt/ros/jazzy/setup.bash && cd /opt/odin/ros2_ws && colcon build --symlink-install --cmake-args -DBUILD_SYSTEM=ROS2'
-  ```
-
-  - 镜像提供 ROS 2 Jazzy 环境与 `/opt/odin/ros2_ws/src` 源码副本，`colcon` 产物写到挂载的宿主机 `ros2_ws/build`、`ros2_ws/install`；重复执行可增量编译。
-  - 想编译宿主机修改的源码，追加 `-v "$PWD/ros2_ws/src:/opt/odin/ros2_ws/src"`。
-  - `--symlink-install` 生成的符号链接指向容器内绝对路径 `/opt/odin/...`，在宿主机上会悬空，仅适合查看/备份，不能直接在宿主机 `source` 运行。
-  - 产物属主为 root，可执行 `sudo chown -R $USER:$USER ros2_ws/build ros2_ws/install`。
-  - `docker-compose.ros2.yml` 默认不挂载 `build` / `install`，日常运行仍使用镜像内那份产物；如需在容器中使用宿主机产物，请自行追加 volume。
+- 只改**地图/配置**：不需要重编、不需要重建镜像，重启 `ons2_*.sh` 即可。
+- 改 **ROS 2 源码/脚本/机器人配置**：运行对应编译脚本，再重启容器；不需要重建环境镜像。
+- 只有改了 `Dockerfile`、系统包或 Python 依赖时才需要重建环境镜像：
+  - 可删除旧镜像后运行编译脚本，脚本会自动重建：
+    ```bash
+    docker rmi odin-nav:jazzy
+    bash scripts/build_x86.sh
+    ```
+  - arm64：
+    ```bash
+    docker rmi odin-nav:jazzy-arm64
+    bash scripts/build_arm64.sh
+    # 重建后需要重新传到机器人
+    docker save odin-nav:jazzy-arm64 | gzip -1 | ssh ssr@192.168.10.150 'gunzip | docker load'
+    ```
+- 两个编译脚本都复用各自目录的增量缓存，不清空重建；并会在发现历史 root 属主文件时自动 `chown` 修复。arm64 首次在 qemu 下构建较慢，之后复用缓存。
 
 ## 7. 常见问题
 
 | 现象 | 原因 / 解决 |
 |---|---|
-| 构建时 pip 反复回溯并尝试编译 `scikit-learn` 源码，报 `pkgutil.ImpImporter` | 没有约束 `numpy<2` / `cvxpy<1.8`。必须保留 Dockerfile 中的 `/tmp/constraints.txt`（`numpy<2, scipy==1.13.0, cvxpy==1.7.5, cvxpylayers==1.0.4, setuptools<80`） |
-| 构建时 `download.pytorch.org` 超时 | 使用 `USE_CN_MIRROR=true`（走 SJTU 的 torch CPU 轮子源）与 daocloud 基础镜像 |
-| 构建时 apt 很慢或 `packages.ros.org` 超时 | 使用 `USE_CN_MIRROR=true`；它会把 Ubuntu、ROS 2（`/usr/share/ros-apt-source/ros2.sources`）与 pip 都切到清华源 |
-| `ModuleNotFoundError: No module named 'tkinter'`（导入 `neupan` 时） | 镜像已安装 `python3-tk`；若你改动了基础镜像，请确保保留该包 |
-| `import neupan` 正常但 numpy 变成 2.x | 不要放开 `numpy<2` 约束；可执行 `docker run --rm odin-nav:jazzy python3 -c "import numpy; print(numpy.__version__)"` 检查（应为 1.26.4） |
-| 启动 `ons2_sw01.sh` 后退出容器，栈全没了 | 栈跑在容器内的 tmux 里，容器退出即终止。请使用交互式容器（§4.1），先 `stop` 再 `exit` |
-| `docker exec` 进容器后 `ros2: command not found` | 新 shell 不会自动 source（§4.8），手动 `source /opt/ros/jazzy/setup.bash && source /opt/odin/ros2_ws/install/setup.bash` |
-| 无图导航报找不到 `empty.yaml` / `empty.pgm` | 挂载地图目录时用宿主机仓库的 `ros2_ws/src/map_planner/maps`（自带 `empty.*`），不要挂到空目录覆盖它 |
-| `[FAIL] odin driver process not found` | 先看 `odin` 窗口输出（`tmux capture-pane -p -t ons2_sw01:odin \| tail`）：① 报 `package 'rviz2' not found` → 镜像已补装 `ros-jazzy-rviz2`，需重新 `build`；② 已安装 `rviz2` 但主机 `lsusb` 看不见 Odin1（应出现 `2207:0019`）→ 设备未接入/未直通，请插好设备或先用 `--mock-odin` |
-| `[ERROR] [rviz2-5]: process has died ... exit code -6` | 容器无 X 显示，rviz2 会自行退出，不影响其他节点；可忽略 |
-| 提示 `WARN: map file not found: .../map_opt.yaml`，或 `--map=""` 直接失败 | 不传 `--map` 时默认地图名为 `map_opt`（仓库不自带）；测无图请用 `--map=empty` 或 `scripts/ons2_sw01_mapless.sh`，真实导航传 `--map=<你的地图名>` |
-| 更换 `--map=NAME` 后重定位地图路径不对 | 每次启动脚本会自动重写容器内 `control_command.yaml` 的 `relocalization_map_abs_path`；重启脚本即可（容器退出后修改自动丢弃） |
-| 容器内访问不到 Odin1 | 确认 `docker-compose.ros2.yml` 的 `privileged: true` 与 `/dev/bus/usb` 保留；宿主机 `lsusb` 应能看到设备（VID `2207`、PID `0019`） |
-| 想用 GPU | 需要宿主机安装 NVIDIA Container Toolkit；取消 `docker-compose.ros2.yml` 中 `runtime: nvidia` 与 `NVIDIA_VISIBLE_DEVICES` 注释，并重新安装 GPU 版 torch（镜像默认 CPU 版） |
-| 宿主机重启后容器/栈 | 容器不会自启（`--rm` 一次性）。需要常驻可自行改为 `docker compose up -d` 并配合 systemd，或直接在宿主机（Ubuntu 24.04）原生部署 |
-| `docker compose config` 报错或挂载目录权限 | 先执行 §3 的 `mkdir -p customer_file docker/logs/ros2 docker/maps/pcd`，避免 Docker 以 root 自动创建缺失目录 |
+| 构建环境镜像时 pip 回溯并编译 `scikit-learn` 失败 | 缺 `numpy<2` / `cvxpy<1.8` 约束；保留 Dockerfile 中的 `/tmp/constraints.txt`（`numpy<2, scipy==1.13.0, cvxpy==1.7.5, cvxpylayers==1.0.4, setuptools<80`） |
+| 构建时 `download.pytorch.org` / `packages.ros.org` 超时 | 使用 `USE_CN_MIRROR=true`（基础镜像走 daocloud，apt/pip 走清华源，torch CPU 走 SJTU 源） |
+| `ModuleNotFoundError: No module named 'tkinter'` | 环境镜像已安装 `python3-tk`；修改基础镜像时需保留 |
+| 环境镜像里 `ros2 pkg list` 看不到项目包 | 环境镜像不再包含 `ros2_ws/install`；需要通过 compose 挂载编译产物，或先运行 `build_x86.sh` / `build_arm64.sh` |
+| x86 编译出现 `PermissionError` 或 `Could not find a primary shell extension` | 旧 `ros2_ws/build` / `install` 中有 root 属主文件；`build_x86.sh` / `build_arm64.sh` 会自动检测并 `chown` 修复 |
+| arm64 执行 `build_arm64.sh` 很早地停在 `[build] 本地交叉编译...` | qemu 模拟 arm64 启动 Bash/colcon 本身很慢；脚本已绕过 entrypoint 重复加载 `install`，首次启动/包发现可能需要几十秒，确认 qemu CPU 在运行即可 |
+| arm64 编译缺少 `./sru` | 交叉编译已挂载 `sru:/opt/odin/sru:ro`；`ros2_ws/src/sru_nav/sru` 是指向 `sru/src` 的符号链接，不要只挂载 `ros2_ws/src` |
+| `docker compose run` 容器名是随机后缀 | `run` 是一次性容器，忽略 `container_name`；使用 `--name odin-nav`，或清理旧的 `docker-odin-nav-run-*` 容器 |
+| 退出容器后导航栈消失 | 栈运行在容器内 tmux 中，容器退出即终止；先 `bash scripts/ons2_*_stop.sh` 再 `exit` |
+| `docker exec` 进容器后 `ros2: command not found` | 新 shell 不会自动 source；执行 `source /opt/ros/jazzy/setup.bash && source /opt/odin/ros2_ws/install/setup.bash` |
+| 容器内找不到 `empty.yaml` / `empty.pgm` 或地图 | 确认宿主机 `ros2_ws/src/map_planner/maps` 存在且已通过 `ros2_ws/src` 挂载；保留仓库自带 `empty.*` |
+| `[FAIL] odin driver process not found` | 查看 `tmux capture-pane -p -t ons2_<profile>:odin \| tail`；确认 `rviz2` 已安装、`lsusb` 能看到 Odin1（`2207:0019`）或用 `--mock-odin` |
+| `[ERROR] [rviz2-5]: process has died ... exit code -6` | 容器无 X 显示，rviz2 自行退出，不影响导航；可忽略 |
+| `WARN: map file not found: .../map_opt.yaml` | 不传 `--map` 默认 `map_opt`；无图用 `--map=empty` 或 `ons2_*_mapless.sh`，真实导航传 `--map=<name>` |
+| 更换 `--map` 后重定位路径不对 | 每次启动脚本会重写挂载的 `ros2_ws/src/odin_ros_driver/config/control_command.yaml`；重启脚本即可；注意修改会写回宿主机源文件 |
+| 容器内访问不到 Odin1 | 确认 compose 中 `privileged: true` 和 `/dev/bus/usb` 挂载保留；宿主机 `lsusb` 能看到设备 |
+| 想用 GPU | 需 NVIDIA Container Toolkit；取消 compose 中 `runtime: nvidia` 注释并使用 GPU 版 torch 重建环境镜像（arm64 见 §8） |
+| 宿主机重启后栈 | 容器不会自启（compose `run --rm` 是一次性的）；需要常驻可自行使用 `docker compose up -d`/systemd，或原生部署 |
+| 缺少挂载目录导致权限问题 | 机器人端 `deploy_arm64.sh` 会自动创建 `customer_file`、`docker/logs/ros2`、`docker/maps/pcd`；本地 x86 compose 可预先 `mkdir -p customer_file docker/logs/ros2 docker/maps/pcd` |
+| 机器人 `exec format error` 或找不到镜像 | 机器人必须使用 `odin-nav:jazzy-arm64`；本地构建后需 `docker save ... \| ssh ... 'gunzip \| docker load'`，或先在机器人上执行 compose build |
+| `deploy_arm64.sh` 报 SSH 认证失败 | 默认密码 `123456`，失败会提示输入；也可用 `ROBOT_PASSWORD=...` 或第二参数。注意密码命令行参数会留在 shell 历史 |
+| 没有 `qemu-aarch64` | 执行 `docker run --privileged --rm docker.m.daocloud.io/tonistiigi/binfmt --install arm64` |
+| `docker compose config` 报错 | 检查 compose 文件挂载路径和目录是否存在；arm64 部署脚本会自动创建远端运行目录 |
+
+## 8. Jetson Orin（arm64）
+
+Orin 宿主机为 Ubuntu 22.04（arm64），使用 arm64 环境镜像 + compose 运行 Ubuntu 24.04 + ROS 2 Jazzy：
+
+| 文件/脚本 | 说明 |
+|---|---|
+| `docker/Dockerfile.jazzy.arm64` | arm64 纯环境镜像 `odin-nav:jazzy-arm64`；构建时校验目标平台为 arm64 |
+| `docker/docker-compose.ros2.arm64.yml` | arm64 compose；挂载源码、`ros2_ws/install`、地图和日志 |
+| `scripts/build_arm64.sh` | 本地 x86 交叉编译到 `ros2_ws/install_arm64`；本地镜像缺失/无效时自动构建 |
+| `scripts/deploy_arm64.sh` | 密码 SSH 同步 arm64 产物与运行文件到机器人 |
+
+### 8.1 环境镜像
+
+在本地 x86 交叉编译时（脚本会自动检查并按需构建）：
+
+```bash
+bash scripts/build_arm64.sh
+```
+
+也可以在 Orin 上原生构建环境镜像（首次/依赖变化时）：
+
+```bash
+cd /home/ssr/odin-test/Odin-Nav-Stack2
+docker compose -f docker/docker-compose.ros2.arm64.yml build
+```
+
+默认 `BASE_IMAGE=docker.m.daocloud.io/library/ros:jazzy-ros-base`、`USE_CN_MIRROR=true`。
+海外网络可覆盖：
+
+```bash
+USE_CN_MIRROR=false BASE_IMAGE=ros:jazzy-ros-base \
+  docker compose -f docker/docker-compose.ros2.arm64.yml build
+```
+
+PyTorch 默认安装 CPU 版 aarch64 wheel（`--only-binary=torch`，不在板子上编译源码）：`USE_CN_MIRROR=true` 走 SJTU CPU 源，否则走 `download.pytorch.org/whl/cpu`。如需 Jetson GPU torch，传入匹配 JetPack / 容器 Python 3.12 的 wheel 源并建议锁定版本：
+
+```bash
+TORCH_INDEX_URL=https://pypi.jetson-ai-lab.io/jp6/cu126 \
+TORCH_PACKAGE=torch==2.5.0 \
+  docker compose -f docker/docker-compose.ros2.arm64.yml build
+```
+
+> 示例地址与版本按 JetPack 版本确认；无匹配 GPU wheel 时默认 CPU torch 也可运行，只是 NeuPAN 推理较慢。
+
+### 8.2 编译与部署
+
+```bash
+# 本地 x86：编译一次
+bash scripts/build_arm64.sh
+
+# 首次/镜像变化后：传环境镜像到 Orin（可重复执行）
+docker save odin-nav:jazzy-arm64 | gzip -1 | \
+  ssh ssr@192.168.10.150 'gunzip | docker load'
+
+# 同步编译产物、地图、配置等到 Orin（默认密码 123456）
+bash scripts/deploy_arm64.sh 192.168.10.150
+```
+
+首次机器人没有源码时，按 [§5.1](#51-首次初始化机器人没有源码没有镜像) 先把源码和 `docker/` 配置同步一次。
+注意：`deploy_arm64.sh` 不传环境镜像，也不传 `docker/` 配置；它会把远端 `ros2_ws/install` 覆盖为本次 arm64 编译产物。
+
+### 8.3 启动与运行
+
+```bash
+# 本地开发机通过 SSH 启动机器人容器（默认密码 123456）
+bash scripts/start.sh arm64 192.168.10.150
+
+# 或登录机器人后本机启动
+ssh ssr@192.168.10.150
+cd /home/ssr/odin-test/Odin-Nav-Stack2
+bash scripts/start.sh arm64
+```
+
+等价 compose 命令：
+
+```bash
+docker compose -f docker/docker-compose.ros2.arm64.yml \
+  run --rm --name odin-nav odin-nav
+```
+
+容器内：
+
+```bash
+bash scripts/ons2_my_robot.sh --map=<你的地图名>
+# 或 sw01 profile： bash scripts/ons2_sw01.sh --map=<你的地图名>
+tmux attach -t ons2_my_robot \; select-window -t control
+```
+
+- 容器无 X 显示，`rviz2` 启动后会以 `exit code -6` 自行退出，**不影响导航栈**；地图/航点可视化用 Foxglove（`ws://<Orin IP>:8765`）或 Web 控制端（`http://<Orin IP>:18090`）。
+- Odin1 依赖 `privileged: true` + `/dev/bus/usb` 直通；无硬件可先做冒烟：`bash scripts/ons2_my_robot.sh --map=empty --mock-odin --skip-reloc`。
+- 可选 GPU：需 Jetson 宿主机支持 NVIDIA Container Runtime；取消 `docker-compose.ros2.arm64.yml` 中 `runtime: nvidia` 注释，并用 GPU 版 torch 重建环境镜像。

@@ -1,0 +1,73 @@
+# =============================================================================
+# ONS2 — ROS2 Jazzy docker compose（Jetson Orin / arm64）
+#
+# 使用（在 Orin 板上、仓库根目录执行）：
+#   docker compose -f docker/docker-compose.ros2.arm64.yml build
+#   docker compose -f docker/docker-compose.ros2.arm64.yml run --rm --name odin-nav odin-nav
+#   # 进入容器 shell 后再执行：
+#   bash scripts/ons2_sw01.sh --map=NAME
+#
+# 默认安装 CPU 版 aarch64 torch（CN 走 SJTU CPU 源，海外走官方 CPU 源）。
+# 如需使用 Jetson GPU 版 torch（需与容器 Python 3.12 / JetPack 版本匹配的 wheel 源）：
+#   TORCH_INDEX_URL=https://pypi.jetson-ai-lab.io/jp6/cu126 \
+#   TORCH_PACKAGE=torch==2.5.0 \
+#     docker compose -f docker/docker-compose.ros2.arm64.yml build
+#
+# 详细说明见 docs/docker_ros2.zh-CN.md §8
+# =============================================================================
+
+services:
+  odin-nav:
+    image: odin-nav:jazzy-arm64
+    platform: linux/arm64
+    build:
+      context: ..
+      dockerfile: docker/Dockerfile.jazzy.arm64
+      args:
+        # 国内网络：基础镜像走 daocloud（多架构），apt/pip 走清华源
+        BASE_IMAGE: ${BASE_IMAGE:-docker.m.daocloud.io/library/ros:jazzy-ros-base}
+        USE_CN_MIRROR: "${USE_CN_MIRROR:-true}"
+        # 可选：覆盖 torch wheel（留空则使用 pip 源/清华源的 aarch64 wheel）
+        TORCH_PACKAGE: ${TORCH_PACKAGE:-torch}
+        TORCH_INDEX_URL: ${TORCH_INDEX_URL:-}
+        TORCH_EXTRA_INDEX_URL: ${TORCH_EXTRA_INDEX_URL:-}
+    container_name: odin-nav
+
+    # DDS 发现最简单的方式
+    network_mode: host
+
+    # Odin1 USB 设备直通
+    privileged: true
+    devices:
+      - /dev/bus/usb:/dev/bus/usb
+
+    # 可选：Jetson GPU 直通（需宿主机已安装 NVIDIA Container Runtime）
+    # runtime: nvidia
+    # environment:
+    #   - NVIDIA_VISIBLE_DEVICES=all
+    #   - NVIDIA_DRIVER_CAPABILITIES=all
+
+    environment:
+      - ROS_DOMAIN_ID=98
+
+    volumes:
+      # 环境镜像不包含项目源码与 ros2_ws 编译产物，运行时全部挂载
+      - ../ros2_ws/install:/opt/odin/ros2_ws/install:ro
+      # src 包含 launch/config 以及 map_planner/maps 地图文件
+      - ../ros2_ws/src:/opt/odin/ros2_ws/src
+      - ../ros2_ws/scripts:/opt/odin/ros2_ws/scripts:ro
+      - ../NeuPAN:/opt/odin/NeuPAN
+      - ../scripts:/opt/odin/scripts
+      - ../robots:/opt/odin/robots
+      - ../web_console:/opt/odin/web_console
+      - ../sru:/opt/odin/sru
+      - ../perception:/opt/odin/perception
+      # Odin 重定位地图（<name>.bin）
+      - ../customer_file:/opt/odin/customer_file
+      # ons2 脚本运行日志（脚本写入 $HOME/go2_logs）
+      - ./logs/ros2:/root/go2_logs
+      # 点云等地图处理中间文件（可选）
+      - ./maps/pcd:/opt/odin/maps/pcd
+
+    stdin_open: true
+    tty: true

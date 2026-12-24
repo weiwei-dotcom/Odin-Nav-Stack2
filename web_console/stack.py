@@ -9,6 +9,11 @@ import time
 from collections import deque
 from typing import Callable, Optional
 
+try:
+    import yaml
+except Exception:  # pragma: no cover - PyYAML is present in ROS images
+    yaml = None
+
 MODES = ("replan_periodic", "escape", "neupan_only")
 PLANNERS = ("neupan", "sru")
 # Same shorthands as ros2_ws/scripts/sru/start_sru_ros2.sh (SRU_POLICY_MODEL). Keep in sync.
@@ -19,6 +24,7 @@ SRU_POLICIES = {
 }
 SESSION = "ons2_sw01"
 EXCLUDED_MAPS = {"empty"}
+DEFAULT_PROFILE = "sw01"
 
 
 def tmux_session_active(name: str) -> bool:
@@ -26,6 +32,95 @@ def tmux_session_active(name: str) -> bool:
         return subprocess.run(["tmux", "has-session", "-t", name], capture_output=True, timeout=5).returncode == 0
     except (OSError, subprocess.SubprocessError):
         return False
+
+
+def list_robot_profiles(repo_root: str):
+    robots_dir = os.path.join(repo_root, "robots")
+    if not os.path.isdir(robots_dir):
+        return []
+    profiles = []
+    for name in sorted(os.listdir(robots_dir)):
+        if name.startswith(("_", ".")):
+            continue
+        if os.path.isfile(os.path.join(robots_dir, name, "robot.yaml")):
+            profiles.append(name)
+    return profiles
+
+
+def profile_scripts(repo_root: str, profile: str):
+    return (os.path.join(repo_root, "scripts", "ons2_{}.sh".format(profile)),
+            os.path.join(repo_root, "scripts", "ons2_{}_stop.sh".format(profile)))
+
+
+def session_name_for_profile(repo_root: str, profile: str) -> str:
+    """Read SESSION=... from scripts/ons2_<profile>.sh, falling back to ons2_<profile>."""
+    script = profile_scripts(repo_root, profile)[0]
+    try:
+        with open(script, "r", encoding="utf-8", errors="ignore") as fh:
+            for line in fh:
+                match = re.match(r'\s*SESSION=["\']([^"\']+)["\']', line)
+                if match:
+                    return match.group(1)
+    except OSError:
+        pass
+    return "ons2_{}".format(profile)
+
+
+def planners_for_profile(repo_root: str, profile: str):
+    """Derive supported local planners from robots/<profile>/robot.yaml."""
+    cfg_path = os.path.join(repo_root, "robots", profile, "robot.yaml")
+    backends = {}
+    try:
+        with open(cfg_path, "r", encoding="utf-8") as fh:
+            data = yaml.safe_load(fh) if yaml is not None else None
+        if isinstance(data, dict):
+            backends = ((data.get("local_planner") or {}).get("backends") or {})
+    except Exception:
+        backends = {}
+    planners = tuple(name for name in ("neupan", "sru") if name in backends)
+    return planners or ("neupan",)
+
+
+def resolve_profile(repo_root: str, profile: Optional[str] = None):
+    """Resolve (profile, start_script, stop_script, session).
+
+    - Explicit profile (name, robots/<name>/robot.yaml, or path) must exist.
+    - Otherwise prefer a profile whose tmux session is already running
+      (ons2_<profile> / SESSION from script), else sw01, else the first profile.
+    """
+    requested = str(profile or "").strip()
+    if requested:
+        if requested.endswith((".yaml", ".yml")):
+            requested = os.path.basename(os.path.dirname(requested))
+        else:
+            requested = os.path.basename(requested.rstrip("/"))
+        profile_yaml = os.path.join(repo_root, "robots", requested, "robot.yaml")
+        if not os.path.isfile(profile_yaml):
+            available = ", ".join(list_robot_profiles(repo_root)) or "(none)"
+            raise ValueError("未知机器人 profile：{}（可用：{}）".format(requested, available))
+        start_script, stop_script = profile_scripts(repo_root, requested)
+        if not os.path.isfile(start_script):
+            raise ValueError("启动脚本不存在：{}".format(start_script))
+        if not os.path.isfile(stop_script):
+            raise ValueError("停止脚本不存在：{}".format(stop_script))
+        return requested, start_script, stop_script, session_name_for_profile(repo_root, requested)
+
+    profiles = list_robot_profiles(repo_root)
+    for name in profiles:
+        start_script, stop_script = profile_scripts(repo_root, name)
+        if not (os.path.isfile(start_script) and os.path.isfile(stop_script)):
+            continue
+        session = session_name_for_profile(repo_root, name)
+        if tmux_session_active(session):
+            return name, start_script, stop_script, session
+
+    selected = DEFAULT_PROFILE if DEFAULT_PROFILE in profiles else (profiles[0] if profiles else DEFAULT_PROFILE)
+    start_script, stop_script = profile_scripts(repo_root, selected)
+    if not os.path.isfile(start_script):
+        raise ValueError("启动脚本不存在：{}".format(start_script))
+    if not os.path.isfile(stop_script):
+        raise ValueError("停止脚本不存在：{}".format(stop_script))
+    return selected, start_script, stop_script, session_name_for_profile(repo_root, selected)
 
 
 class _Job:
@@ -54,14 +149,20 @@ class NavStack:
     def __init__(self, repo_root: str, maps_dir: Optional[str] = None, reloc_dir: Optional[str] = None,
                  start_script: Optional[str] = None, stop_script: Optional[str] = None,
                  session_active: Optional[Callable[[], bool]] = None,
-                 has_tmux: Optional[Callable[[], bool]] = None, sru_models_dir: Optional[str] = None):
+                 has_tmux: Optional[Callable[[], bool]] = None, sru_models_dir: Optional[str] = None,
+                 session: Optional[str] = None, label: Optional[str] = None,
+                 planners: Optional[tuple] = None, profile: Optional[str] = None):
         self.repo_root = repo_root
         self.sru_models_dir = sru_models_dir or os.path.join(repo_root, "sru", "models")
         self.maps_dir = maps_dir or os.path.join(repo_root, "ros2_ws", "src", "map_planner", "maps")
         self.reloc_dir = reloc_dir or os.path.join(repo_root, "customer_file")
+        self.profile = profile or ""
+        self.session = session or SESSION
+        self.label = label or "SW01"
+        self.planners = tuple(planners or PLANNERS)
         self.start_script = start_script or os.path.join(repo_root, "scripts", "ons2_sw01.sh")
         self.stop_script = stop_script or os.path.join(repo_root, "scripts", "ons2_sw01_stop.sh")
-        self._session_active = session_active or (lambda: tmux_session_active(SESSION))
+        self._session_active = session_active or (lambda: tmux_session_active(self.session))
         self._has_tmux = has_tmux or (lambda: shutil.which("tmux") is not None)
         self._lock = threading.Lock()
         self._job: Optional[_Job] = None
@@ -80,6 +181,8 @@ class NavStack:
         return maps
 
     def list_sru_policies(self):
+        if "sru" not in self.planners:
+            return []
         return [{"name": name, "file": fname, "available": os.path.isfile(os.path.join(self.sru_models_dir, fname))}
                 for name, fname in SRU_POLICIES.items()]
 
@@ -89,7 +192,7 @@ class NavStack:
             raise ValueError("未知地图：{}".format(map_name))
         if navigation_mode not in MODES:
             raise ValueError("未知导航模式：{}".format(navigation_mode))
-        if planner not in PLANNERS:
+        if planner not in self.planners:
             raise ValueError("未知局部规划器：{}".format(planner))
         cmd = ["bash", self.start_script, "--map={}".format(map_name), "--navigation-mode={}".format(navigation_mode)]
         if planner == "sru":
@@ -104,7 +207,7 @@ class NavStack:
         with self._lock:
             self._ensure_idle()
             if self._session_active():
-                raise ValueError("导航已在运行（tmux 会话 {} 已存在），请先停止".format(SESSION))
+                raise ValueError("导航已在运行（tmux 会话 {} 已存在），请先停止".format(self.session))
             self._job = self._spawn(_Job("start", map_name, navigation_mode, planner, sru_policy), cmd)
         label = "SRU/{}".format(sru_policy) if planner == "sru" else "NeuPAN"
         return {"ok": True, "message": "开始启动导航：{} / {} / {}".format(map_name, navigation_mode, label)}
@@ -120,6 +223,8 @@ class NavStack:
         job = self._job
         active = self._session_active()
         return {"state": self._state(job, active), "session_active": active, "tmux": self._has_tmux(),
+                "profile": self.profile, "session": self.session, "label": self.label,
+                "planners": list(self.planners),
                 "job": job.summary() if job else None,
                 "log": list(job.lines)[-200:] if job else []}
 
@@ -169,3 +274,24 @@ class NavStack:
 
         threading.Thread(target=reader, daemon=True).start()
         return job
+
+
+def build_stack_for_profile(repo_root: str, profile: Optional[str] = None,
+                            session: Optional[str] = None,
+                            start_script: Optional[str] = None,
+                            stop_script: Optional[str] = None,
+                            label: Optional[str] = None,
+                            planners: Optional[tuple] = None,
+                            **kwargs) -> NavStack:
+    """Build a NavStack for a robot profile (explicit or auto-detected)."""
+    name, default_start, default_stop, default_session = resolve_profile(repo_root, profile)
+    return NavStack(
+        repo_root=repo_root,
+        start_script=start_script or default_start,
+        stop_script=stop_script or default_stop,
+        session=session or default_session,
+        label=label or ("SW01" if name == "sw01" else name),
+        planners=tuple(planners) if planners else planners_for_profile(repo_root, name),
+        profile=name,
+        **kwargs,
+    )

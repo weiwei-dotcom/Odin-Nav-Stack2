@@ -26,6 +26,9 @@ customer_file/
 inspection_map_save/
 
 # Build, release, and temporary artifacts
+ros2_ws/build_arm64/
+ros2_ws/install_arm64/
+ros2_ws/log_arm64/
 release_out/
 ota_artifacts/
 frontend_delivery.zip

@@ -99,7 +99,7 @@
 
   <div id="side">
     <div class="card" id="navCard">
-      <h3>导航（SW01）<span class="chip" id="navChip" style="margin-left:8px">--</span></h3>
+      <h3><span id="navTitle">导航（SW01）</span><span class="chip" id="navChip" style="margin-left:8px">--</span></h3>
       <div class="row"><span class="muted">地图</span><select id="mapSel" class="wide"></select></div>
       <div class="row"><span class="muted">规划器</span>
         <select id="plannerSel" class="wide">
@@ -767,7 +767,7 @@
   }
 
   // ---------- navigation stack ----------
-  var navKey = '', recKey = '', topics = [], recSel = {}, opsTick = 0;
+  var navKey = '', recKey = '', topics = [], recSel = {}, opsTick = 0, navSession = 'ons2_sw01';
   var NAV_STATE = { stopped: ['未运行', ''], starting: ['启动中…', 'warn'], running: ['运行中', 'ok'],
     stopping: ['停止中…', 'warn'], failed: ['启动失败', 'bad'] };
   function esc(t) { return String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'); }
@@ -778,6 +778,8 @@
   }
   function renderNav(sn) {
     var st = NAV_STATE[sn.state] || [sn.state, ''];
+    $('navTitle').textContent = '导航（' + (sn.label || 'SW01') + '）';
+    navSession = sn.session || navSession;
     $('navChip').textContent = st[0]; $('navChip').className = 'chip ' + st[1];
     var key = (sn.maps || []).map(function (m) { return m.name + (m.reloc ? '*' : ''); }).join('|');
     if (key !== navKey) {
@@ -807,6 +809,11 @@
         if (prevS) $('sruSel').value = prevS;
       }
     }
+    var planners = sn.planners || ['neupan', 'sru'];
+    var sruOpt = $('plannerSel').querySelector('option[value="sru"]');
+    var sruEnabled = planners.indexOf('sru') >= 0;
+    if (sruOpt) { sruOpt.disabled = !sruEnabled; sruOpt.hidden = !sruEnabled; }
+    if (!sruEnabled && $('plannerSel').value === 'sru') $('plannerSel').value = 'neupan';
     $('sruRow').classList.toggle('hidden', $('plannerSel').value !== 'sru');
     var busy = sn.state === 'starting' || sn.state === 'stopping';
     if (sn.tmux === false) { $('navChip').textContent = '未安装 tmux'; $('navChip').className = 'chip bad'; }
@@ -838,7 +845,7 @@
     });
   };
   $('bNavStop').onclick = function () {
-    if (!confirm('停止导航？\n将关闭 ons2_sw01 会话并清理残留进程。机器人保持当前运动模式，请先用遥控器切换到安全模式。')) return;
+    if (!confirm('停止导航？\n将关闭 ' + navSession + ' 会话并清理残留进程。机器人保持当前运动模式，请先用遥控器切换到安全模式。')) return;
     post('/api/stack/stop', {}).then(function (res) { setToast('navToast', describe(res, '停止导航')); pollOps(); });
   };
 

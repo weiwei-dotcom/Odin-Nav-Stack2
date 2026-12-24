@@ -29,7 +29,10 @@ ENV DEBIAN_FRONTEND=noninteractive \
     ROS_DISTRO=jazzy \
     LANG=C.UTF-8 \
     LC_ALL=C.UTF-8 \
-    ROS_DOMAIN_ID=98
+    ROS_DOMAIN_ID=98 \
+    PYTHONPATH=/opt/odin:/opt/odin/NeuPAN
+
+LABEL org.ons2.env_only="true"
 
 # -----------------------------------------------------------------------------
 # 0. 可选：切换 apt / pip 到清华镜像
@@ -107,19 +110,21 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # -----------------------------------------------------------------------------
-# 2. 复制源码
+# 2. 仅准备目录（环境镜像不复制源码、不包含 ros2_ws 编译产物）
 # -----------------------------------------------------------------------------
 WORKDIR /opt/odin
-COPY NeuPAN        /opt/odin/NeuPAN
-COPY ros2_ws       /opt/odin/ros2_ws
-COPY scripts       /opt/odin/scripts
-COPY robots        /opt/odin/robots
-COPY web_console   /opt/odin/web_console
-COPY sru           /opt/odin/sru
-COPY perception    /opt/odin/perception
+RUN mkdir -p /opt/odin/ros2_ws/src \
+             /opt/odin/ros2_ws/install \
+             /opt/odin/ros2_ws/scripts \
+             /opt/odin/NeuPAN \
+             /opt/odin/scripts \
+             /opt/odin/robots \
+             /opt/odin/web_console \
+             /opt/odin/sru \
+             /opt/odin/perception
 
 # -----------------------------------------------------------------------------
-# 3. NeuPAN Python 依赖（README §4.3.1）
+# 3. NeuPAN 运行依赖（不安装项目源码本身；源码由宿主机挂载）
 #    保持 numpy < 2 以兼容系统 ROS2 cv_bridge 的 ABI
 # -----------------------------------------------------------------------------
 RUN printf "numpy<2\nscipy==1.13.0\ncvxpy==1.7.5\ncvxpylayers==1.0.4\nsetuptools<80\n" > /tmp/constraints.txt \
@@ -135,19 +140,14 @@ RUN printf "numpy<2\nscipy==1.13.0\ncvxpy==1.7.5\ncvxpylayers==1.0.4\nsetuptools
             --extra-index-url https://pypi.org/simple; \
     fi \
     && python3 -m pip install --break-system-packages --no-cache-dir --prefer-binary \
-        -c /tmp/constraints.txt -e /opt/odin/NeuPAN
+        -c /tmp/constraints.txt \
+        "cvxpylayers==1.0.4" "cvxpy==1.7.5" rich dill "gctl==1.2" colorama \
+        scikit-learn pyyaml ecos loguru
+
+# ros2_ws 由宿主机的交叉编译/本地编译完成，产物 install/ 通过 compose 挂载进容器。
 
 # -----------------------------------------------------------------------------
-# 4. 编译 ROS2 工作空间（README §4.3.2）
-#    sw01_ros_control 的 ASTRALL SDK 已随仓库提供（sdk/lib/linux/<arch>）；
-#    如不需要 SW01 可加 --packages-skip sw01_ros_control
-# -----------------------------------------------------------------------------
-RUN bash -c "source /opt/ros/${ROS_DISTRO}/setup.bash \
-    && cd /opt/odin/ros2_ws \
-    && colcon build --symlink-install --cmake-args -DBUILD_SYSTEM=ROS2"
-
-# -----------------------------------------------------------------------------
-# 5. 挂载点：地图数据（与 docker-compose.ros2.yml 对应）
+# 4. 挂载点：地图数据（与 docker-compose.ros2.yml 对应）
 # -----------------------------------------------------------------------------
 RUN mkdir -p /opt/odin/customer_file \
              /opt/odin/maps/relocalization \
@@ -155,7 +155,7 @@ RUN mkdir -p /opt/odin/customer_file \
              /opt/odin/maps/pcd
 
 # -----------------------------------------------------------------------------
-# 6. 入口脚本
+# 5. 入口脚本
 # -----------------------------------------------------------------------------
 COPY docker/entrypoint.ros2.sh /opt/odin/entrypoint.ros2.sh
 RUN chmod +x /opt/odin/entrypoint.ros2.sh

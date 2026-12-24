@@ -158,10 +158,11 @@ def make_handler(hub):
                     return self._send(304, b"", "image/png", [("ETag", etag)])
                 return self._send(200, png, "image/png", [("ETag", etag)])
             if path == "/api/stack/state":
-                from web_console.stack import MODES, PLANNERS
+                from web_console.stack import MODES
                 payload = hub.stack.status()
                 payload.update({"maps": hub.stack.list_maps(), "modes": list(MODES),
-                                "planners": list(PLANNERS), "sru_policies": hub.stack.list_sru_policies()})
+                                "planners": list(hub.stack.planners),
+                                "sru_policies": hub.stack.list_sru_policies()})
                 return self._send_json(payload)
             if path == "/api/record/state":
                 from web_console.recorder import PRESETS

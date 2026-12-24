@@ -161,3 +161,54 @@ def test_lists_sru_policies_with_availability(repo):
     stack = make_sru_stack(repo)
     policies = {p["name"]: p["available"] for p in stack.list_sru_policies()}
     assert policies == {"main": True, "conservative": True, "roll_v2": False}
+
+
+def write_robot_profile(repo, name, planners=("neupan",)):
+    profile_dir = repo / "robots" / name
+    profile_dir.mkdir(parents=True, exist_ok=True)
+    lines = ["local_planner:", "  backend: neupan", "  backends:"]
+    for planner in planners:
+        lines.append("    {}: {{}}".format(planner))
+    (profile_dir / "robot.yaml").write_text("\n".join(lines) + "\n", encoding="utf-8")
+    scripts_dir = repo / "scripts"
+    scripts_dir.mkdir(parents=True, exist_ok=True)
+    start = write_script(scripts_dir / "ons2_{}.sh".format(name), 'SESSION="ons2_{0}"\nexit 0\n'.format(name))
+    stop = write_script(scripts_dir / "ons2_{}_stop.sh".format(name), "echo '[stop] Done'\nexit 0\n")
+    return start, stop
+
+
+def test_build_stack_for_profile_explicit(repo):
+    from web_console.stack import build_stack_for_profile
+
+    start, stop = write_robot_profile(repo, "my_robot", planners=("neupan",))
+    stack = build_stack_for_profile(str(repo), "my_robot", session_active=lambda: False, has_tmux=lambda: True)
+    status = stack.status()
+    assert stack.profile == "my_robot"
+    assert stack.session == "ons2_my_robot"
+    assert stack.label == "my_robot"
+    assert stack.start_script == start and stack.stop_script == stop
+    assert stack.planners == ("neupan",)
+    assert stack.list_sru_policies() == []
+    assert status["profile"] == "my_robot" and status["session"] == "ons2_my_robot"
+
+
+def test_build_stack_for_profile_auto_detects_running_session(repo, monkeypatch):
+    from web_console import stack as stack_mod
+
+    write_robot_profile(repo, "sw01", planners=("neupan", "sru"))
+    write_robot_profile(repo, "my_robot", planners=("neupan",))
+    monkeypatch.setattr(stack_mod, "tmux_session_active", lambda name: name == "ons2_my_robot")
+    stack = stack_mod.build_stack_for_profile(str(repo), None, has_tmux=lambda: True)
+    assert stack.profile == "my_robot"
+    assert stack.session == "ons2_my_robot"
+    assert stack.label == "my_robot"
+    assert stack.planners == ("neupan",)
+    assert stack.start_script.endswith(os.path.join("scripts", "ons2_my_robot.sh"))
+
+
+def test_build_stack_for_profile_rejects_unknown_profile(repo):
+    from web_console.stack import build_stack_for_profile
+
+    write_robot_profile(repo, "sw01", planners=("neupan", "sru"))
+    with pytest.raises(ValueError, match="未知机器人"):
+        build_stack_for_profile(str(repo), "missing_profile")
