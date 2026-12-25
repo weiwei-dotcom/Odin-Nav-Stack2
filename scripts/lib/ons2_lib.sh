@@ -62,7 +62,8 @@ ons2_source_ros2() {
   source /opt/ros/jazzy/setup.bash || ons2_fail "failed to source ROS2"
   source "${REPO_ROOT}/ros2_ws/install/setup.bash" || ons2_fail "failed to source ROS2 workspace"
   set -u
-  export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-98}"
+  export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-0}"
+  export RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp}"
 }
 
 ons2_require_tmux() {

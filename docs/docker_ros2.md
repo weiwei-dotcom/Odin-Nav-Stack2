@@ -24,6 +24,7 @@ The images are **environment-only**: they contain build/runtime dependencies but
 | `docker/entrypoint.ros2.sh` | Entrypoint: sources ROS 2 and mounted `install/setup.bash` |
 | `scripts/build_x86.sh` | Auto-detects/builds x86 environment image and compiles `ros2_ws` to `ros2_ws/install` |
 | `scripts/build_arm64.sh` | Cross-compiles arm64 `ros2_ws` to `ros2_ws/install_arm64` on x86; auto-builds arm64 environment image when missing/invalid |
+| `scripts/build_image.sh` | Builds environment images only: `x86` / `arm64` / `all`, with `--no-cache`, `--tag`, `--base-image`, torch source options |
 | `scripts/deploy_arm64.sh` | Syncs arm64 artifacts and runtime files to the robot over SSH/rsync |
 | `scripts/start.sh` | Unified Docker startup: x86 local / arm64 local / arm64 remote SSH |
 
@@ -218,7 +219,8 @@ docker run -it --rm \
   --network host \
   --privileged \
   -v /dev/bus/usb:/dev/bus/usb \
-  -e ROS_DOMAIN_ID=98 \
+  -e ROS_DOMAIN_ID=0 \
+  -e RMW_IMPLEMENTATION=rmw_cyclonedds_cpp \
   -v "$PWD/NeuPAN:/opt/odin/NeuPAN" \
   -v "$PWD/ros2_ws/src:/opt/odin/ros2_ws/src" \
   -v "$PWD/ros2_ws/install:/opt/odin/ros2_ws/install:ro" \
@@ -277,7 +279,8 @@ or from a fresh shell:
 ```bash
 docker exec -it odin-nav bash -lc '
   source /opt/ros/jazzy/setup.bash && source /opt/odin/ros2_ws/install/setup.bash
-  export ROS_DOMAIN_ID=98
+  export ROS_DOMAIN_ID=0
+  export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
   python3 /opt/odin/ros2_ws/scripts/test_nav_control_ros2.py --allow-motion
 '
 ```
@@ -300,7 +303,8 @@ New shells created by `docker exec` do **not** inherit the entrypoint's `source`
 ```bash
 source /opt/ros/jazzy/setup.bash
 source /opt/odin/ros2_ws/install/setup.bash
-export ROS_DOMAIN_ID=98
+export ROS_DOMAIN_ID=0
+export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 ```
 
 ## 5. From Source to Robot (arm64 Deployment)

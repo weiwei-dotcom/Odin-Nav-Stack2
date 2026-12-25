@@ -94,7 +94,7 @@ docker run --rm -t \
   --user "$(id -u):$(id -g)" \
   -e HOME=/tmp \
   -e PYTHONUNBUFFERED=1 \
-  -e ROS_DOMAIN_ID=98 \
+  -e ROS_DOMAIN_ID=0 \
   -e PYTHONPATH=/opt/odin:/opt/odin/NeuPAN \
   -v "${REPO_ROOT}/NeuPAN:/opt/odin/NeuPAN:ro" \
   -v "${REPO_ROOT}/sru:/opt/odin/sru:ro" \

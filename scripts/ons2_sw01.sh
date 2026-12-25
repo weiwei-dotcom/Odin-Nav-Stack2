@@ -35,7 +35,7 @@ ons2_prepare_odin_reloc_config "${ODIN_CONTROL_CONFIG}" "${RELOC_MAP_DIR}/${MAP_
 ons2_require_tmux
 ons2_new_session "${SESSION}" odin
 
-ENV_PREFIX="source /opt/ros/jazzy/setup.bash && source ${REPO_ROOT}/ros2_ws/install/setup.bash && export ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-98} && export PYTHONPATH=${REPO_ROOT}/scripts/lib:${PYTHONPATH:-}"
+ENV_PREFIX="source /opt/ros/jazzy/setup.bash && source ${REPO_ROOT}/ros2_ws/install/setup.bash && export ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-0} && export RMW_IMPLEMENTATION=${RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp} && export PYTHONPATH=${REPO_ROOT}/scripts/lib:${PYTHONPATH:-}"
 
 if [[ "${MOCK_ODIN}" -eq 1 ]]; then
   ODIN_PROC_PATTERN="mock_odin_driver"
@@ -78,13 +78,13 @@ tmux send-keys -t "${SESSION}:sw01" \
   "${ENV_PREFIX} && ros2 launch ons2_bringup bringup.launch.py profile:=${ROBOT_PROFILE} global_planner:=${GLOBAL_PLANNER} local_planner:=${LOCAL_PLANNER} neupan_config:=${NEUPAN_CONFIG} navigation_mode:=${NAVIGATION_MODE} periodic_replan_sec:=${PERIODIC_REPLAN_SEC} 2>&1 | tee ${LOG_DIR}/sw01.log" C-m
 ons2_log "w3 starting SW01 navigation stack (global_planner=${GLOBAL_PLANNER}, local_planner=${LOCAL_PLANNER}, mode=${LOCAL_PLANNER_MODE})..."
 sleep 15
-ons2_wait_for "ros2 topic list" '/odin1/cloud_filtered$' 30 "cloud_filter"
-ons2_wait_for "ros2 topic list" '/scan$' 30 "pc_to_scan"
-ons2_wait_for "ros2 topic list" '/scan_360$' 30 "sliding_map"
-ons2_wait_for "ros2 node list" '/sw01_cmd_vel_bridge$' 30 "sw01 bridge"
+ons2_wait_for "timeout 8 ros2 topic list --no-daemon" '/odin1/cloud_filtered$' 30 "cloud_filter"
+ons2_wait_for "timeout 8 ros2 topic list --no-daemon" '/scan$' 30 "pc_to_scan"
+ons2_wait_for "timeout 8 ros2 topic list --no-daemon" '/scan_360$' 30 "sliding_map"
+ons2_wait_for "timeout 8 ros2 node list --no-daemon" '/sw01_cmd_vel_bridge$' 30 "sw01 bridge"
 
 if [[ "${LOCAL_PLANNER}" = "neupan" ]]; then
-  MISSION_WAIT="until ros2 action list 2>/dev/null | grep -qx '/neupan/nav_path'; do sleep 1; done; "
+  MISSION_WAIT="until timeout 8 ros2 node list --no-daemon 2>/dev/null | grep -qx '/neupan_node'; do sleep 1; done; "
 else
   MISSION_WAIT=""
 fi

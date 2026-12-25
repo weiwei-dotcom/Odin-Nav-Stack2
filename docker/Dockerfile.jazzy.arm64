@@ -50,7 +50,8 @@ ENV DEBIAN_FRONTEND=noninteractive \
     ROS_DISTRO=jazzy \
     LANG=C.UTF-8 \
     LC_ALL=C.UTF-8 \
-    ROS_DOMAIN_ID=98 \
+    ROS_DOMAIN_ID=0 \
+    RMW_IMPLEMENTATION=rmw_cyclonedds_cpp \
     PYTHONPATH=/opt/odin:/opt/odin/NeuPAN
 
 LABEL org.ons2.env_only="true"
@@ -121,6 +122,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
         libeigen3-dev \
         libyaml-cpp-dev \
         ros-jazzy-ros-base \
+        ros-jazzy-rmw-cyclonedds-cpp \
         ros-jazzy-tf2-ros \
         ros-jazzy-tf2-geometry-msgs \
         ros-jazzy-pcl-ros \

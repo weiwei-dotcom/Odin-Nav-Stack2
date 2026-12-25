@@ -81,7 +81,7 @@ def bag_dir_name(name: str) -> str:
     return cleaned[:40] or "bag"
 
 
-def build_record_cmd(repo_root: str, out_dir: str, topics: List[str], domain: str = "98") -> str:
+def build_record_cmd(repo_root: str, out_dir: str, topics: List[str], domain: str = "0") -> str:
     return "source /opt/ros/jazzy/setup.bash && source {} && export ROS_DOMAIN_ID={} && ros2 bag record -o {} {}".format(
         shlex.quote(os.path.join(repo_root, "ros2_ws", "install", "setup.bash")), shlex.quote(str(domain)),
         shlex.quote(out_dir), " ".join(shlex.quote(t) for t in topics))
@@ -106,7 +106,7 @@ class BagRecorder:
     def __init__(self, bag_root: str, repo_root: Optional[str] = None, run: Optional[Callable] = None,
                  has_tmux: Optional[Callable[[], bool]] = None, domain: Optional[str] = None):
         self.bag_root = bag_root
-        self.domain = str(domain or os.environ.get("ROS_DOMAIN_ID", "98"))
+        self.domain = str(domain or os.environ.get("ROS_DOMAIN_ID", "0"))
         self.repo_root = repo_root or os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
         self._run = run or _default_run
         self._has_tmux = has_tmux or (lambda: shutil.which("tmux") is not None)

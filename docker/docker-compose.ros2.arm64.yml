@@ -46,7 +46,9 @@ services:
     #   - NVIDIA_DRIVER_CAPABILITIES=all
 
     environment:
-      - ROS_DOMAIN_ID=98
+      # 与底盘控制器 (SSR, ROS_DOMAIN_ID=0 / CycloneDDS) 同域互通
+      - ROS_DOMAIN_ID=0
+      - RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 
     volumes:
       # 直接挂载宿主机 USB 设备目录，容器启动后重新插拔也能看到新设备节点

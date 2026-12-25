@@ -24,6 +24,7 @@
 | `docker/entrypoint.ros2.sh` | 容器入口：加载 ROS 2 与挂载的 `install/setup.bash` |
 | `scripts/build_x86.sh` | 自动检测/构建 x86 环境镜像，并本地编译 `ros2_ws` 到 `ros2_ws/install` |
 | `scripts/build_arm64.sh` | 本地 x86 交叉编译 arm64 `ros2_ws` 到 `ros2_ws/install_arm64`；本地镜像缺失时自动构建 arm64 环境镜像 |
+| `scripts/build_image.sh` | 单独构建环境镜像：`x86` / `arm64` / `all`，可传 `--no-cache`、`--tag`、`--base-image`、torch 源等 |
 | `scripts/deploy_arm64.sh` | 将 arm64 编译产物及运行文件通过 SSH/rsync 同步到机器人 |
 | `scripts/start.sh` | 统一 Docker 启动入口：x86 本地 / arm64 机器人本地 / arm64 SSH 远程启动 |
 
@@ -232,7 +233,8 @@ docker run -it --rm \
   --network host \
   --privileged \
   -v /dev/bus/usb:/dev/bus/usb \
-  -e ROS_DOMAIN_ID=98 \
+  -e ROS_DOMAIN_ID=0 \
+  -e RMW_IMPLEMENTATION=rmw_cyclonedds_cpp \
   -v "$PWD/NeuPAN:/opt/odin/NeuPAN" \
   -v "$PWD/ros2_ws/src:/opt/odin/ros2_ws/src" \
   -v "$PWD/ros2_ws/install:/opt/odin/ros2_ws/install:ro" \
@@ -299,7 +301,8 @@ bash scripts/ons2_sw01_mapping.sh --map=site_a
 
 ```bash
 source /opt/ros/jazzy/setup.bash && source /opt/odin/ros2_ws/install/setup.bash
-export ROS_DOMAIN_ID=98
+export ROS_DOMAIN_ID=0
+export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 
 # 1) 停止点云累积并保存 3D PCD（写入 /opt/odin/maps/pcd/site_a.pcd）
 ros2 service call /pointcloud_saver/stop_recording std_srvs/srv/Trigger '{}'
@@ -355,7 +358,8 @@ tmux attach -t ons2_sw01 \; select-window -t control
 ```bash
 docker exec -it odin-nav bash -lc '
   source /opt/ros/jazzy/setup.bash && source /opt/odin/ros2_ws/install/setup.bash
-  export ROS_DOMAIN_ID=98
+  export ROS_DOMAIN_ID=0
+  export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
   python3 /opt/odin/ros2_ws/scripts/test_nav_control_ros2.py --allow-motion
 '
 ```
@@ -384,7 +388,8 @@ docker exec -it odin-nav bash -lc '
 ```bash
 source /opt/ros/jazzy/setup.bash
 source /opt/odin/ros2_ws/install/setup.bash
-export ROS_DOMAIN_ID=98
+export ROS_DOMAIN_ID=0
+export RMW_IMPLEMENTATION=rmw_cyclonedds_cpp
 ```
 
 ## 5. 从源码到机器人运行（arm64 部署流程）

@@ -57,7 +57,7 @@ ons2_prepare_odin_mapping_config "${ODIN_CONTROL_CONFIG}" "${MAP_NAME}" "${BIN_D
 ons2_require_tmux
 ons2_new_session "${SESSION}" odin
 
-ENV_PREFIX="source /opt/ros/jazzy/setup.bash && source ${REPO_ROOT}/ros2_ws/install/setup.bash && export ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-98} && export PYTHONPATH=${REPO_ROOT}/scripts/lib:${PYTHONPATH:-}"
+ENV_PREFIX="source /opt/ros/jazzy/setup.bash && source ${REPO_ROOT}/ros2_ws/install/setup.bash && export ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-0} && export RMW_IMPLEMENTATION=${RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp} && export PYTHONPATH=${REPO_ROOT}/scripts/lib:${PYTHONPATH:-}"
 
 ODIN_LAUNCH="${REPO_ROOT}/ros2_ws/src/odin_ros_driver/launch_ROS2/odin1_ros2.launch.py"
 [[ -f "${ODIN_LAUNCH}" ]] || ons2_fail "Odin launch not found: ${ODIN_LAUNCH}"
@@ -70,11 +70,11 @@ pgrep -f "${ODIN_PROC_PATTERN}" >/dev/null || ons2_fail "odin driver process not
 
 ons2_wait_window "${SESSION}" odin "Device ready and streams activated" "${ODIN_WAIT_SEC}" "Gate 1: Odin driver ready" "${ODIN_PROC_PATTERN}"
 ons2_log "  No relocalization gate: mapping uses Odin SLAM mode"
-ons2_wait_for "ros2 topic list" '/odin1/cloud_slam$' 30 "cloud_slam"
+ons2_wait_for "timeout 8 ros2 topic list --no-daemon" '/odin1/cloud_slam$' 30 "cloud_slam"
 
 ons2_start_window "${SESSION}" pcd "${ENV_PREFIX} && ros2 launch pointcloud_saver pointcloud_saver.launch.py save_dir:=${PCD_DIR} 2>&1 | tee ${LOG_DIR}/pointcloud_saver.log"
 ons2_log "w2 starting pointcloud_saver (PCD -> ${PCD_DIR})..."
-ons2_wait_for "ros2 service list" '/pointcloud_saver/start_recording$' 30 "pointcloud_saver services"
+ons2_wait_for "timeout 8 ros2 service list --no-daemon" '/pointcloud_saver/start_recording$' 30 "pointcloud_saver services"
 ros2 service call /pointcloud_saver/start_recording std_srvs/srv/Trigger "{}" >/dev/null \
   || ons2_fail "failed to start pointcloud_saver recording"
 ons2_log "  pointcloud_saver recording started"
@@ -92,7 +92,7 @@ ons2_log "  PCD dir       : ${PCD_DIR}"
 ons2_log "  Attach        : tmux attach -t ${SESSION}"
 ons2_log "  Stop          : bash ${SCRIPT_DIR}/ons2_sw01_stop.sh"
 ons2_log "  Save map (.pcd + .bin) in another terminal:"
-ons2_log "    export ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-98}"
+ons2_log "    export ROS_DOMAIN_ID=${ROS_DOMAIN_ID:-0}"
 ons2_log "    source /opt/ros/jazzy/setup.bash && source ${REPO_ROOT}/ros2_ws/install/setup.bash"
 ons2_log "    ros2 service call /pointcloud_saver/stop_recording std_srvs/srv/Trigger '{}'"
 ons2_log "    ros2 service call /pointcloud_saver/save_map pointcloud_saver/srv/SaveMap \"{filename: '${MAP_NAME}.pcd', voxel_size: 0.05, apply_statistical_filter: true}\""

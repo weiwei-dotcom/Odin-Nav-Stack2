@@ -39,7 +39,8 @@ def _bootstrap_ros_env():
     if ws_install in prefixes and os.environ.get("ROS_DOMAIN_ID"):
         return
     os.environ["NAV_TEST_ENV_BOOTSTRAPPED"] = "1"
-    cmd = ("source {} && source {} && export ROS_DOMAIN_ID=${{ROS_DOMAIN_ID:-98}} && "
+    cmd = ("source {} && source {} && export ROS_DOMAIN_ID=${{ROS_DOMAIN_ID:-0}} && "
+           "export RMW_IMPLEMENTATION=${{RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp}} && "
            "exec python3 {} {}").format(
         shlex.quote(ros_setup), shlex.quote(ws_setup),
         shlex.quote(os.path.abspath(__file__)),

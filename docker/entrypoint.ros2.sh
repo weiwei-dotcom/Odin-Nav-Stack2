@@ -10,7 +10,8 @@
 set -e
 
 ROS_DISTRO="${ROS_DISTRO:-jazzy}"
-export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-98}"
+export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-0}"
+export RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp}"
 WS_DIR="/opt/odin/ros2_ws"
 
 source "/opt/ros/${ROS_DISTRO}/setup.bash"

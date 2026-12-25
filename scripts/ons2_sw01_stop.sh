@@ -8,7 +8,8 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "${SCRIPT_DIR}/.." && pwd)"
 ROS2_WS_ROOT="${REPO_ROOT}/ros2_ws"
 
-export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-98}"
+export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-0}"
+export RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp}"
 set +u
 source /opt/ros/jazzy/setup.bash 2>/dev/null || true
 source "${ROS2_WS_ROOT}/install/setup.bash" 2>/dev/null || true
