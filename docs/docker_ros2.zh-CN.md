@@ -395,7 +395,7 @@ export ROS_DOMAIN_ID=98
 
 1. 本地准备子模块、地图、SSH 连通和 qemu binfmt（见 [§1](#1-前置条件)）。
 
-2. 首次把完整项目源码和 `docker/` 配置同步到机器人（部署脚本只同步运行文件和编译产物，不传 `docker/` 目录）：
+2. 首次把完整项目源码和 `docker/` 配置同步到机器人（后续部署脚本也会同步 `scripts/`、`ros2_ws/scripts/` 和 `docker/` 配置，但首次仍建议完整同步一次项目）：
 
    ```bash
    ssh ssr@192.168.10.150 'mkdir -p /home/ssr/odin-test/Odin-Nav-Stack2'
@@ -453,8 +453,8 @@ export ROS_DOMAIN_ID=98
    - 默认用户 `ssr`，远端项目目录固定为 `/home/ssr/odin-test/Odin-Nav-Stack2`（可用 `REMOTE_USER` / `REMOTE_ROOT` 覆盖）。
    - 自动创建远端运行目录：`customer_file`、`docker/logs/ros2`、`docker/maps/pcd`、`ros2_ws/install`、`ros2_ws/src` 等。
    - `ros2_ws/install_arm64/` 通过 `--delete` 覆盖远端 `ros2_ws/install/`，旧 x86 产物会被替换为 arm64 产物。
-   - 同步 `ros2_ws/src`（含地图、launch、`control_command.yaml`）、`customer_file`、`scripts`、`robots`、`NeuPAN`、`web_console`、`sru`、`perception`、`ros2_ws/scripts`；非 `install` 目录不删除远端独有文件，同名文件会被本地覆盖。
-   - 不会同步 `docker/` 目录和环境镜像。
+   - 同步 `ros2_ws/src`（含地图、launch、`control_command.yaml`）、`customer_file`、`scripts`、`ros2_ws/scripts`、`docker/` 配置、`robots`、`NeuPAN`、`web_console`、`sru`、`perception`；非 `install` 目录不删除远端独有文件，同名文件会被本地覆盖。`docker/logs/` 和 `docker/maps/` 会被排除，保留机器人日志和点云。
+   - 不会同步环境镜像。
 
 6. 启动机器人容器：
 
@@ -573,7 +573,8 @@ bash scripts/build_arm64.sh
 | `[ERROR] [rviz2-5]: process has died ... exit code -6` | 容器无 X 显示，rviz2 自行退出，不影响导航；可忽略 |
 | `WARN: map file not found: .../map_opt.yaml` | 不传 `--map` 默认 `map_opt`；无图用 `--map=empty` 或 `ons2_*_mapless.sh`，真实导航传 `--map=<name>` |
 | 更换 `--map` 后重定位路径不对 | 每次启动脚本会重写挂载的 `ros2_ws/src/odin_ros_driver/config/control_command.yaml`；重启脚本即可；注意修改会写回宿主机源文件 |
-| 容器内访问不到 Odin1 | 确认 compose 中 `privileged: true` 和 `/dev/bus/usb` 挂载保留；宿主机 `lsusb` 能看到设备 |
+| 容器内访问不到 Odin1 | 确认 compose 中 `privileged: true` 保留；宿主机 `lsusb` 能看到 `2207:0019`。当前 compose 使用目录挂载 `/dev/bus/usb:/dev/bus/usb`，支持容器运行中重新插拔；旧容器需重启加载新配置 |
+| 开机后 Odin 未识别，重新插拔容器内仍看不到 | 容器可能早于 USB 设备枚举启动；旧版 `devices:` 只在容器创建时生成设备节点，重新插拔不会同步进容器。请使用当前目录挂载配置并重启容器；启动前可用宿主机 `lsusb | grep 2207` 确认设备已枚举 |
 | 想用 GPU | 需 NVIDIA Container Toolkit；取消 compose 中 `runtime: nvidia` 注释并使用 GPU 版 torch 重建环境镜像（arm64 见 §8） |
 | 宿主机重启后栈 | 容器不会自启（compose `run --rm` 是一次性的）；需要常驻可自行使用 `docker compose up -d`/systemd，或原生部署 |
 | 缺少挂载目录导致权限问题 | 机器人端 `deploy_arm64.sh` 会自动创建 `customer_file`、`docker/logs/ros2`、`docker/maps/pcd`；本地 x86 compose 可预先 `mkdir -p customer_file docker/logs/ros2 docker/maps/pcd` |
@@ -641,7 +642,7 @@ bash scripts/deploy_arm64.sh 192.168.10.150
 ```
 
 首次机器人没有源码时，按 [§5.1](#51-首次初始化机器人没有源码没有镜像) 先把源码和 `docker/` 配置同步一次。
-注意：`deploy_arm64.sh` 不传环境镜像，也不传 `docker/` 配置；它会把远端 `ros2_ws/install` 覆盖为本次 arm64 编译产物。
+注意：`deploy_arm64.sh` 不传环境镜像；它会把远端 `ros2_ws/install` 覆盖为本次 arm64 编译产物，并同步 `scripts/`、`ros2_ws/scripts/` 和 `docker/` 配置（排除 `docker/logs/` 与 `docker/maps/`）。
 
 ### 8.3 启动与运行
 

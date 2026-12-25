@@ -36,10 +36,8 @@ services:
     # DDS 发现最简单的方式
     network_mode: host
 
-    # Odin1 USB 设备直通
+    # Odin1 USB 设备直通：privileged 提供设备权限，目录挂载支持运行中热插拔
     privileged: true
-    devices:
-      - /dev/bus/usb:/dev/bus/usb
 
     # 可选：Jetson GPU 直通（需宿主机已安装 NVIDIA Container Runtime）
     # runtime: nvidia
@@ -51,6 +49,8 @@ services:
       - ROS_DOMAIN_ID=98
 
     volumes:
+      # 直接挂载宿主机 USB 设备目录，容器启动后重新插拔也能看到新设备节点
+      - /dev/bus/usb:/dev/bus/usb
       # 环境镜像不包含项目源码与 ros2_ws 编译产物，运行时全部挂载
       - ../ros2_ws/install:/opt/odin/ros2_ws/install:ro
       # src 包含 launch/config 以及 map_planner/maps 地图文件

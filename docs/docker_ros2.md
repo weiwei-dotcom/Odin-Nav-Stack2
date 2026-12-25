@@ -311,7 +311,7 @@ export ROS_DOMAIN_ID=98
 
 1. Prepare submodule, maps, SSH connectivity and qemu binfmt locally (see [§1](#1-prerequisites)).
 
-2. Copy the complete project source and `docker/` config to the robot once (the deploy script does not copy `docker/`):
+2. Copy the complete project source and `docker/` config to the robot once (later deploys also sync `scripts/`, `ros2_ws/scripts/` and `docker/` config, but an initial full copy is still recommended):
 
    ```bash
    ssh ssr@192.168.10.150 'mkdir -p /home/ssr/odin-test/Odin-Nav-Stack2'
@@ -368,8 +368,8 @@ export ROS_DOMAIN_ID=98
    - Default user `ssr`; remote project directory `/home/ssr/odin-test/Odin-Nav-Stack2` (override with `REMOTE_USER` / `REMOTE_ROOT`).
    - Automatically creates remote runtime directories: `customer_file`, `docker/logs/ros2`, `docker/maps/pcd`, `ros2_ws/install`, `ros2_ws/src`, etc.
    - Replaces remote `ros2_ws/install/` with `install_arm64/` using `--delete`, removing old x86 artifacts.
-   - Syncs `ros2_ws/src` (maps, launch, `control_command.yaml`), `customer_file`, `scripts`, `robots`, `NeuPAN`, `web_console`, `sru`, `perception`, `ros2_ws/scripts`; non-install dirs are merged (same-path files overwritten, remote-only files kept).
-   - Does not sync `docker/` or the environment image.
+   - Syncs `ros2_ws/src` (maps, launch, `control_command.yaml`), `customer_file`, `scripts`, `ros2_ws/scripts`, `docker/` config, `robots`, `NeuPAN`, `web_console`, `sru`, `perception`; non-install dirs are merged (same-path files overwritten, remote-only files kept). `docker/logs/` and `docker/maps/` are excluded to preserve robot logs and PCD data.
+   - Does not sync the environment image.
 
 6. Start the robot container:
 
@@ -483,7 +483,8 @@ bash scripts/build_arm64.sh
 | `[ERROR] [rviz2-5]: process has died ... exit code -6` | No X display; rviz2 exits harmlessly |
 | `WARN: map file not found: .../map_opt.yaml` | Default map is `map_opt`; use `--map=empty` / `ons2_*_mapless.sh` or pass `--map=<name>` |
 | Wrong relocalization path after changing `--map` | `ons2_*.sh` rewrites mounted `ros2_ws/src/.../control_command.yaml`; restart the script; edits persist in host source |
-| Odin1 not visible in container | Keep `privileged: true` and `/dev/bus/usb`; `lsusb` should show VID `2207`, PID `0019` |
+| Odin1 not visible in container | Keep `privileged: true`; host `lsusb` must show `2207:0019`. Current compose bind-mounts `/dev/bus/usb:/dev/bus/usb` for runtime hotplug; restart old containers to load the new config |
+| Odin not detected after boot, replugging inside container does not help | Container may start before USB enumeration; old `devices:` only created nodes at container start. Use the current `/dev/bus/usb` directory bind mount and restart the container; verify host `lsusb | grep 2207` before starting |
 | Want GPU | Install NVIDIA Container Toolkit; uncomment `runtime: nvidia` and rebuild env image with CUDA/GPU torch (arm64 details in §8) |
 | After host reboot | `docker compose run --rm` containers do not auto-start; use `docker compose up -d`/systemd or native deployment |
 | Missing mount dirs / root-owned dirs | `deploy_arm64.sh` auto-creates remote runtime dirs; for local x86 compose run `mkdir -p customer_file docker/logs/ros2 docker/maps/pcd` |
@@ -551,7 +552,7 @@ bash scripts/deploy_arm64.sh 192.168.10.150
 ```
 
 For a robot with no source at all, follow [§5.1](#51-first-time-setup-robot-has-no-source-and-no-image) to sync source + `docker/` once.
-`deploy_arm64.sh` does not transfer the env image or `docker/`; it replaces remote `ros2_ws/install` with the arm64 artifacts.
+`deploy_arm64.sh` does not transfer the env image; it replaces remote `ros2_ws/install` with the arm64 artifacts and syncs `scripts/`, `ros2_ws/scripts/` and `docker/` config (excluding `docker/logs/` and `docker/maps/`).
 
 ### 8.3 Run
 

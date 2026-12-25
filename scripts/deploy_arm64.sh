@@ -149,6 +149,17 @@ sync_dir() {
 sync_dir "${REPO_ROOT}/ros2_ws/src" "ros2_ws/src"
 sync_dir "${REPO_ROOT}/ros2_ws/scripts" "ros2_ws/scripts"
 sync_dir "${REPO_ROOT}/scripts" "scripts"
+# 同步 Docker 配置/入口脚本，同时排除远端日志和点云目录
+if [[ -d "${REPO_ROOT}/docker" ]]; then
+  echo "  同步 docker/（配置）"
+  rsync -az -e "${RSYNC_RSH}" \
+    --exclude 'logs/' \
+    --exclude 'maps/' \
+    --exclude '__pycache__/' \
+    --exclude '*.pyc' \
+    "${REPO_ROOT}/docker/" \
+    "${TARGET}:${REMOTE_ROOT}/docker/"
+fi
 sync_dir "${REPO_ROOT}/robots" "robots"
 sync_dir "${REPO_ROOT}/NeuPAN" "NeuPAN"
 sync_dir "${REPO_ROOT}/web_console" "web_console"
