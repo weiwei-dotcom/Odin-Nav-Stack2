@@ -15,6 +15,7 @@
 #
 # 选项：
 #   --no-cache                     不使用 Docker 构建缓存
+#   --progress <mode>             构建进度：tty（默认，Docker 原生终端进度）/ quiet / plain / auto
 #   --tag <tag>                    覆盖镜像标签（仅构建单个架构时可用）
 #   --base-image <image>           基础镜像（默认 docker.m.daocloud.io/library/ros:jazzy-ros-base）
 #   --no-cn-mirror                 USE_CN_MIRROR=false（不使用国内镜像源）
@@ -25,7 +26,7 @@
 #   -h, --help                     显示帮助
 #
 # 也可用环境变量覆盖：BASE_IMAGE、USE_CN_MIRROR、TORCH_PACKAGE、
-# TORCH_INDEX_URL、TORCH_EXTRA_INDEX_URL。
+# TORCH_INDEX_URL、TORCH_EXTRA_INDEX_URL、BUILD_PROGRESS。
 # =============================================================================
 
 set -euo pipefail
@@ -37,6 +38,7 @@ USE_CN_MIRROR="${USE_CN_MIRROR:-true}"
 TORCH_PACKAGE="${TORCH_PACKAGE:-torch}"
 TORCH_INDEX_URL="${TORCH_INDEX_URL:-}"
 TORCH_EXTRA_INDEX_URL="${TORCH_EXTRA_INDEX_URL:-}"
+PROGRESS_MODE="${BUILD_PROGRESS:-tty}"
 TAG=""
 NO_CACHE=0
 TARGET_ARCH=""
@@ -71,6 +73,15 @@ while [[ $# -gt 0 ]]; do
       ;;
     --no-cache)
       NO_CACHE=1
+      shift
+      ;;
+    --progress)
+      [[ $# -ge 2 ]] || die "选项 $1 缺少参数"
+      PROGRESS_MODE="$2"
+      shift 2
+      ;;
+    --progress=*)
+      PROGRESS_MODE="${1#*=}"
       shift
       ;;
     --tag)
@@ -149,6 +160,11 @@ case "${USE_CN_MIRROR}" in
   *) die "USE_CN_MIRROR 需为 true/false（当前: ${USE_CN_MIRROR}）" ;;
 esac
 
+case "${PROGRESS_MODE}" in
+  auto|plain|tty|quiet) ;;
+  *) die "progress 需为 auto/plain/tty/quiet（当前: ${PROGRESS_MODE}）" ;;
+esac
+
 host_arch() {
   case "$(uname -m)" in
     x86_64|amd64) echo "x86" ;;
@@ -215,11 +231,14 @@ build_one() {
     fi
   fi
 
-  # 固定 --progress=plain：否则在 TTY 下 buildx 默认的 tty 进度条会每 0.1s 刷一行
+  local build_rc=0
   if docker buildx version >/dev/null 2>&1; then
-    docker buildx build --progress=plain "${args[@]}" --load "${REPO_ROOT}"
+    docker buildx build --progress="${PROGRESS_MODE}" "${args[@]}" --load "${REPO_ROOT}" || build_rc=$?
   else
-    DOCKER_BUILDKIT=1 docker build --progress=plain "${args[@]}" "${REPO_ROOT}"
+    DOCKER_BUILDKIT=1 docker build --progress="${PROGRESS_MODE}" "${args[@]}" "${REPO_ROOT}" || build_rc=$?
+  fi
+  if [[ "${build_rc}" -ne 0 ]]; then
+    die "构建 ${tag} 失败（退出码 ${build_rc}）"
   fi
 
   local arch
