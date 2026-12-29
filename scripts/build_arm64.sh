@@ -13,7 +13,7 @@
 #   - x86_64 宿主机：需要 qemu-aarch64 binfmt，使用 --platform linux/arm64 交叉编译
 #   - arm64 宿主机（Jetson Orin 等）：直接原生编译，不需要 qemu
 #   - x86 编译一次后，可多次执行 scripts/deploy_arm64.sh <机器人IP> 同步到多台机器人
-#   - 镜像构建进度默认 BUILD_PROGRESS=tty（Docker 原生终端进度；可选 quiet / plain / auto）
+#   - 镜像构建进度默认 BUILD_PROGRESS=auto（由 Docker 自动选择 tty/plain；可选 tty / quiet / plain）
 # =============================================================================
 
 set -euo pipefail
@@ -23,10 +23,10 @@ IMAGE="odin-nav:jazzy-arm64"
 BUILD_DIR="${REPO_ROOT}/ros2_ws/build_arm64"
 INSTALL_DIR="${REPO_ROOT}/ros2_ws/install_arm64"
 LOG_DIR="${REPO_ROOT}/ros2_ws/log_arm64"
-PROGRESS_MODE="${BUILD_PROGRESS:-tty}"
+PROGRESS_MODE="${BUILD_PROGRESS:-}"
 
 case "${PROGRESS_MODE}" in
-  auto|plain|tty|quiet) ;;
+  ""|auto|plain|tty|quiet) ;;
   *) echo "BUILD_PROGRESS 需为 auto/plain/tty/quiet（当前: ${PROGRESS_MODE}）" >&2; exit 1 ;;
 esac
 
@@ -67,12 +67,16 @@ if ! image_is_usable; then
   else
     echo "[build] 本地未找到镜像 ${IMAGE}，自动构建编译环境镜像..."
   fi
-  echo "[build] 构建 arm64 环境镜像（首次/依赖变化时较慢；进度输出 ${PROGRESS_MODE}，失败时会显示错误；BUILD_PROGRESS=plain 可看完整日志）..."
+  echo "[build] 构建 arm64 环境镜像（首次/依赖变化时较慢；进度输出 ${PROGRESS_MODE:-auto}，失败时会显示错误；BUILD_PROGRESS=plain 可看完整日志）..."
   BASE_IMAGE="${BASE_IMAGE:-docker.m.daocloud.io/library/ros:jazzy-ros-base}"
   USE_CN_MIRROR="${USE_CN_MIRROR:-true}"
   BUILD_RC=0
+  PROGRESS_ARGS=()
+  if [[ -n "${PROGRESS_MODE}" ]]; then
+    PROGRESS_ARGS=(--progress="${PROGRESS_MODE}")
+  fi
   if docker buildx version >/dev/null 2>&1; then
-    docker buildx build --progress="${PROGRESS_MODE}" \
+    docker buildx build "${PROGRESS_ARGS[@]}" \
       --platform linux/arm64 \
       -f "${REPO_ROOT}/docker/Dockerfile.jazzy.arm64" \
       --build-arg "BASE_IMAGE=${BASE_IMAGE}" \
@@ -81,7 +85,7 @@ if ! image_is_usable; then
       --load \
       "${REPO_ROOT}" || BUILD_RC=$?
   else
-    DOCKER_BUILDKIT=1 docker build --progress="${PROGRESS_MODE}" \
+    DOCKER_BUILDKIT=1 docker build "${PROGRESS_ARGS[@]}" \
       --platform linux/arm64 \
       -f "${REPO_ROOT}/docker/Dockerfile.jazzy.arm64" \
       --build-arg "BASE_IMAGE=${BASE_IMAGE}" \

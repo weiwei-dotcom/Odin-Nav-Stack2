@@ -15,7 +15,7 @@
 #
 # 选项：
 #   --no-cache                     不使用 Docker 构建缓存
-#   --progress <mode>             构建进度：tty（默认，Docker 原生终端进度）/ quiet / plain / auto
+#   --progress <mode>             构建进度：auto（默认，Docker 自动选择 tty/plain）/ tty / quiet / plain
 #   --tag <tag>                    覆盖镜像标签（仅构建单个架构时可用）
 #   --base-image <image>           基础镜像（默认 docker.m.daocloud.io/library/ros:jazzy-ros-base）
 #   --no-cn-mirror                 USE_CN_MIRROR=false（不使用国内镜像源）
@@ -38,7 +38,7 @@ USE_CN_MIRROR="${USE_CN_MIRROR:-true}"
 TORCH_PACKAGE="${TORCH_PACKAGE:-torch}"
 TORCH_INDEX_URL="${TORCH_INDEX_URL:-}"
 TORCH_EXTRA_INDEX_URL="${TORCH_EXTRA_INDEX_URL:-}"
-PROGRESS_MODE="${BUILD_PROGRESS:-tty}"
+PROGRESS_MODE="${BUILD_PROGRESS:-}"
 TAG=""
 NO_CACHE=0
 TARGET_ARCH=""
@@ -161,7 +161,7 @@ case "${USE_CN_MIRROR}" in
 esac
 
 case "${PROGRESS_MODE}" in
-  auto|plain|tty|quiet) ;;
+  ""|auto|plain|tty|quiet) ;;
   *) die "progress 需为 auto/plain/tty/quiet（当前: ${PROGRESS_MODE}）" ;;
 esac
 
@@ -232,10 +232,14 @@ build_one() {
   fi
 
   local build_rc=0
+  local -a progress_args=()
+  if [[ -n "${PROGRESS_MODE}" ]]; then
+    progress_args=(--progress="${PROGRESS_MODE}")
+  fi
   if docker buildx version >/dev/null 2>&1; then
-    docker buildx build --progress="${PROGRESS_MODE}" "${args[@]}" --load "${REPO_ROOT}" || build_rc=$?
+    docker buildx build "${progress_args[@]}" "${args[@]}" --load "${REPO_ROOT}" || build_rc=$?
   else
-    DOCKER_BUILDKIT=1 docker build --progress="${PROGRESS_MODE}" "${args[@]}" "${REPO_ROOT}" || build_rc=$?
+    DOCKER_BUILDKIT=1 docker build "${progress_args[@]}" "${args[@]}" "${REPO_ROOT}" || build_rc=$?
   fi
   if [[ "${build_rc}" -ne 0 ]]; then
     die "构建 ${tag} 失败（退出码 ${build_rc}）"

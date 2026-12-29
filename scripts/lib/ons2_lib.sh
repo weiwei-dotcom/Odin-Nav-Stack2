@@ -4,6 +4,23 @@
 ons2_log() { echo -e "[ons2_${ONS2_ROBOT}] $*"; }
 ons2_fail() { echo -e "[ons2_${ONS2_ROBOT}][FAIL] $*" >&2; exit 1; }
 
+ons2_tune_udp_buffer() {
+  local target="${ROS_UDP_BUF_BYTES:-16777216}" key path cur
+  [[ "${target}" =~ ^[0-9]+$ ]] || target=16777216
+  for key in rmem_max wmem_max; do
+    path="/proc/sys/net/core/${key}"
+    [[ -w "${path}" ]] || continue
+    cur="$(cat "${path}" 2>/dev/null || echo 0)"
+    if [[ "${cur}" =~ ^[0-9]+$ ]] && (( cur < target )); then
+      if printf '%s\n' "${target}" > "${path}" 2>/dev/null; then
+        ons2_log "UDP buffer net.core.${key}: ${cur} -> ${target}"
+      else
+        ons2_log "WARN: cannot raise net.core.${key} (run container with privileged + host network)"
+      fi
+    fi
+  done
+}
+
 ons2_parse_common_args() {
   MAP_NAME=""
   NAVIGATION_MODE="replan_periodic"
@@ -64,6 +81,7 @@ ons2_source_ros2() {
   set -u
   export ROS_DOMAIN_ID="${ROS_DOMAIN_ID:-0}"
   export RMW_IMPLEMENTATION="${RMW_IMPLEMENTATION:-rmw_cyclonedds_cpp}"
+  ons2_tune_udp_buffer
 }
 
 ons2_require_tmux() {

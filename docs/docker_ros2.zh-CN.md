@@ -583,6 +583,7 @@ bash scripts/build_arm64.sh
 | 想用 GPU | 需 NVIDIA Container Toolkit；取消 compose 中 `runtime: nvidia` 注释并使用 GPU 版 torch 重建环境镜像（arm64 见 §8） |
 | 宿主机重启后栈 | 容器不会自启（compose `run --rm` 是一次性的）；需要常驻可自行使用 `docker compose up -d`/systemd，或原生部署 |
 | 缺少挂载目录导致权限问题 | 机器人端 `deploy_arm64.sh` 会自动创建 `customer_file`、`docker/logs/ros2`、`docker/maps/pcd`；本地 x86 compose 可预先 `mkdir -p customer_file docker/logs/ros2 docker/maps/pcd` |
+| `/scan` 卡住、健康监控报 `[FAIL] scan STALE` / `[SAFETY GATE ACTIVE]`，但 Odin 驱动仍在发布点云 | CycloneDDS 大点云（约 500KB/帧、10Hz）经 UDP 分片，内核默认 `net.core.rmem_max=212992` 过小会丢分片。容器 entrypoint 与 `ons2_source_ros2` 会自动将 `net.core.rmem_max` 和 `net.core.wmem_max` 提升到 16MiB（需 compose 保留 `privileged: true` + host 网络；可用 `ROS_UDP_BUF_BYTES` 覆盖）。若容器无权限，请在宿主机持久化 `/etc/sysctl.d/99-ros-udp.conf`：`net.core.rmem_max=16777216`、`net.core.wmem_max=16777216`，重启栈后再运行 |
 | 机器人 `exec format error` 或找不到镜像 | 机器人必须使用 `odin-nav:jazzy-arm64`；本地构建后需 `docker save ... \| ssh ... 'gunzip \| docker load'`，或先在机器人上执行 compose build |
 | `deploy_arm64.sh` 报 SSH 认证失败 | 默认密码 `123456`，失败会提示输入；也可用 `ROBOT_PASSWORD=...` 或第二参数。注意密码命令行参数会留在 shell 历史 |
 | 没有 `qemu-aarch64` | 执行 `docker run --privileged --rm docker.m.daocloud.io/tonistiigi/binfmt --install arm64` |

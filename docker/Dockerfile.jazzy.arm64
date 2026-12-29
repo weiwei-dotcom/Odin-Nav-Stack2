@@ -61,8 +61,8 @@ LABEL org.ons2.env_only="true"
 # -----------------------------------------------------------------------------
 RUN arch="$(dpkg --print-architecture)"; \
     if [ "${arch}" != "arm64" ]; then \
-        echo "ERROR: Dockerfile.jazzy.arm64 只能构建 arm64 目标平台（当前: ${arch}）。"; \
-        echo "       请在 Orin 上原生构建，或使用 buildx --platform linux/arm64。"; \
+        echo "ERROR: Dockerfile.jazzy.arm64 only supports arm64 target (current: ${arch})."; \
+        echo "       Build natively on Orin or use buildx --platform linux/arm64."; \
         exit 1; \
     fi
 
