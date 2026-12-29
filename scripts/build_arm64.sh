@@ -147,7 +147,7 @@ docker run --rm -t \
   -v "${INSTALL_DIR}:/opt/odin/ros2_ws/install" \
   -v "${LOG_DIR}:/opt/odin/ros2_ws/log" \
   "${IMAGE}" \
-  -lc 'source /opt/ros/jazzy/setup.bash && cd /opt/odin/ros2_ws && colcon build --cmake-args -DBUILD_SYSTEM=ROS2'
+  -lc 'source /opt/ros/jazzy/setup.bash && cd /opt/odin/ros2_ws && colcon build --cmake-args -DBUILD_SYSTEM=ROS2 -DCMAKE_BUILD_TYPE=Release'
 
 if [[ ! -f "${INSTALL_DIR}/setup.bash" ]]; then
   echo "编译完成后未找到 ${INSTALL_DIR}/setup.bash" >&2
